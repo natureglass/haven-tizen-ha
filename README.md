@@ -3,8 +3,9 @@
 A Home Assistant powered home screen for Samsung Tizen TVs. Pages you slide between with
 the remote: **Home** (your apps and up to 30 sensors), **Controls** (lights and switches by
 room, with dimming), **Weather** (the week ahead, in one of two styles), **Cameras** (up to 9
-live cameras in an adaptive grid), **Library** (your Jellyfin movies, with a player) and
-**Music** (songs from Home Assistant's media folder, played by the TV). You pick which ones
+live cameras in an adaptive grid), **Library** (your Jellyfin movies, with a player),
+**Music** (songs from Home Assistant's media folder, played by the TV) and **Energy** (today's
+energy distribution, animated like Home Assistant's own card). You pick which ones
 show and in what order. Install it from the [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung)
 community catalog in a few minutes, or build it yourself with Tizen Studio. Copy a few files
 to Home Assistant and the design lives there too: change it on Home Assistant and the TV
@@ -47,6 +48,10 @@ updates itself.
 | Music | The small player on the other pages |
 |---|---|
 | ![Music page](docs/screenshots/music.jpg) | ![Mini player on Home](docs/screenshots/music-mini.jpg) |
+
+| Energy: today's distribution, with moving dots on every flow | Energy in the light theme |
+|---|---|
+| ![Energy page](docs/screenshots/energy.jpg) | ![Energy page, light theme](docs/screenshots/energy-light.jpg) |
 
 *Screenshots use sample data.*
 
@@ -104,6 +109,10 @@ the home screen.
   (`/media/Music`) on the TV: Play all, Shuffle, Repeat, folders, the cover and names from the
   MP3 tags, and Resume after the TV was off. It keeps playing while you move between pages, a
   small player at the top left shows the song, and the remote's media keys work everywhere.
+- **Energy:** today's energy distribution from Home Assistant's Energy dashboard, drawn like
+  its own card: solar, grid, battery (with its charge), gas and water around your home, with
+  dots running along every flow, faster where more energy went. It appears by itself once Home
+  Assistant has an Energy dashboard.
 - **Dark, light or auto theme:** auto follows `sun.sun`.
 - **Seasonal and weather effects:** snow, rain, storms, fog, stars, autumn leaves, Halloween,
   Valentine's Day, St. Patrick's Day, spring blossoms, Fourth of July and New Year fireworks,
@@ -427,6 +436,7 @@ and sliding follow at once.
 - At least one screen stays on. Library only appears while you're signed in to Jellyfin, so if
   it's the only one ticked and you sign out, Home comes back.
 - Music starts hidden; tick it here to use it.
+- Energy only appears when Home Assistant has an Energy dashboard; untick it here to hide it.
 
 **Choosing widgets:** Settings > **Home Assistant widgets**. It lists a
 *Suggested* section, then everything else grouped by area, with live values. OK ticks or
@@ -581,6 +591,22 @@ Settings > Screens; if the screen you pick is hidden, the setting says so.
 - The screensaver stays off while a film plays, and a design update from Home Assistant
   waits until it ends. The Yellow panel shows how the last title played.
 
+**Energy:** set up Home Assistant's Energy dashboard (Settings > Dashboards > Energy) and the
+page appears in the toolbar. Nothing else needs installing.
+- **What it shows:** today since midnight, the same numbers as Home Assistant's *Energy
+  distribution* card: what the solar panels made, what came from and went back to the grid,
+  what went into and out of the battery, what the home used, and gas and water if you track
+  them. The ring around the home shows where its energy came from (solar, battery, grid).
+- **The flows:** Haven splits every hour the way Home Assistant does (solar charges the battery
+  first, then goes to the grid, then to the home, and so on), so the lines and dots match the
+  card. A dot runs on every line that carried energy today; the busier the line, the faster.
+  Batteries that measure their own directions (grid or solar in, home or grid out) are used as
+  measured.
+- **How fresh:** Home Assistant counts energy once an hour, so like its card the page can be up
+  to an hour behind. Haven reads it again every 5 minutes while the page is on screen; the
+  line at the bottom says when. The battery's charge is live.
+- **On the TV:** the dots only move while the page is on screen.
+
 **Music:** turn it on in Settings > **Screens**. Nothing needs installing on Home Assistant.
 - **Where the songs come from:** Home Assistant's media folder, the same one its Media panel
   shows (*My media*: `/media` on Home Assistant OS, the `media` folder on the Samba share).
@@ -648,6 +674,8 @@ reinstalling, so it becomes the new fallback.
 | Symptom | Fix |
 |---|---|
 | *Integration 'packages' not found* | `packages:` must be under `homeassistant:` in `configuration.yaml` |
+| No Energy page | Home Assistant has no Energy dashboard yet, or it's unticked in Settings > Screens |
+| Energy numbers lag behind | Home Assistant makes its energy statistics once an hour; the page shows the same as its card |
 | No Developer Tools in the sidebar | HA 2026.2+: Settings, bottom of the page, or Ctrl+K |
 | Developer Mode menu doesn't exist | It's hidden: Apps screen, then type 1 2 3 4 5 |
 | *sdb is not recognized* in PowerShell | Use `.\sdb`, or add `C:\tizen-studio\tools` to `$env:Path` |
