@@ -70,6 +70,22 @@
             '--veil': 'rgba(6, 12, 14, 0.6)', '--icon-bg': 'rgba(255, 255, 255, 0.12)',
             '--ok': '#8fe3b0', '--music': '#8fe3d0',
             '--wx': '#7fcfe0', '--wx-focus': '#2b7f96', '--bar': '#8fe3d0'
+        } },
+        // Night City: the palette of the MIT "Blade Runner" Obsidian theme by DuckTapeKiller.
+        { id: 'nightcity', label: 'Night City', dark: true, vars: {
+            '--fg': '#eef4fb', '--fg-dim': 'rgba(200, 211, 226, 0.7)',
+            '--card-bg': 'rgba(11, 15, 24, 0.62)', '--card-border': 'rgba(94, 220, 240, 0.18)',
+            '--tile-bg': 'rgba(21, 28, 40, 0.62)', '--tile-border': 'rgba(94, 220, 240, 0.22)',
+            '--focus-bg': '#22e0f5', '--focus-fg': '#04060b',
+            '--panel-bg': '#0b0f18', '--panel-fg': '#c8d3e2', '--panel-dim': '#94a1b5',
+            '--panel-soft': 'rgba(21, 28, 40, 0.7)', '--panel-hover': '#151c28', '--panel-border': '#1e2735',
+            '--toast-bg': 'rgba(11, 15, 24, 0.95)', '--toast-fg': '#eef4fb',
+            '--chip-bg': 'rgba(11, 15, 24, 0.62)', '--chip-fg': '#c8d3e2',
+            '--chip-on-bg': '#22e0f5', '--chip-on-fg': '#04060b',
+            '--overlay': 'rgba(2, 4, 8, 0.72)', '--veil': 'rgba(4, 6, 11, 0.6)',
+            '--icon-bg': 'rgba(200, 234, 245, 0.12)',
+            '--ok': '#6ef7a0', '--music': '#ffb13d',
+            '--wx': '#22e0f5', '--wx-focus': '#0a7183', '--bar': '#ff4fa3'
         } }
     ];
 
