@@ -139,6 +139,7 @@
                 '<section class="page" id="pageCameras"><section id="camArea"></section></section>' +
                 '<section class="page" id="pageLibrary"><section id="libArea"></section><section id="libDetail"></section></section>' +
                 '<section class="page" id="pageMusic"><section id="musArea"></section></section>' +
+                '<section class="page" id="pageEnergy"><section id="enArea"></section></section>' +
             '</div>' +
             '<div id="tabs"></div>' +
             '<header id="clock"><div id="time">--:--</div><div id="date"></div></header>' +
@@ -1565,7 +1566,8 @@
         // For widgets whose entity left Home Assistant: the entity ids in the last get_states, the
         // entity registry ('on' or 'disabled' per id, null when this user can't read it) and whether
         // HA has finished starting. Only all three together say an entity is really gone.
-        live: null, registry: null, running: false
+        live: null, registry: null, running: false,
+        energyPrefs: null       // the Energy dashboard's settings (energy/get_prefs), for the Energy page
     };
 
     // Last known values so widgets can show (dimmed) while Home Assistant is unreachable.
@@ -1778,6 +1780,8 @@
         haSend('energy/get_prefs', {}, function (ok, result) {
             ha.solarEnergy = [];
             ha.solarPower = [];
+            ha.energyPrefs = ok && result ? result : (ok ? { energy_sources: [] } : ha.energyPrefs);
+            setTimeout(enPrefsChanged, 0);
             if (ok && result && result.energy_sources) {
                 each(result.energy_sources, function (src) {
                     if (src.type !== 'solar') { return; }
@@ -1847,7 +1851,7 @@
         var ids = selected().slice(0);
         if (cfg.theme === 'auto' && ids.indexOf('sun.sun') < 0) { ids.push('sun.sun'); }
         // the Weather page and the effects follow the weather entity and the sun; effects also read calendars
-        each([weatherEid(), 'sun.sun'].concat(cfg.season !== 'off' ? calendarEids() : []), function (e) { if (e && ids.indexOf(e) < 0) { ids.push(e); } });
+        each([weatherEid(), 'sun.sun'].concat(cfg.season !== 'off' ? calendarEids() : []).concat(screenOn(P_EN) ? enSocEids() : []), function (e) { if (e && ids.indexOf(e) < 0) { ids.push(e); } });
         wxSubscribe();
         if (ha.subId) {
             haSend('unsubscribe_events', { subscription: ha.subId });
@@ -1884,6 +1888,7 @@
         if (ev.a && selectedOf('camera').length) { refreshCamStills(); }
         if (cfg.season !== 'off') { updateFx(); }
         if (cfg.theme === 'auto') { applyTheme(); }
+        if (en.data && page === P_EN) { renderEnergy(); }     // the battery's charge
         saveCacheSoon();
     }
 
@@ -1984,15 +1989,15 @@
 
     // A page's number is its identity (and its place in #pages); ORDER is what's shown, left to right
     // (Settings > Screens). Home is always there and always first.
-    var PAGE_NAMES = ['Home', 'Controls', 'Weather', 'Cameras', 'Library', 'Music'];
-    var PAGE_KEYS = ['home', 'controls', 'weather', 'cameras', 'library', 'music'];
+    var PAGE_NAMES = ['Home', 'Controls', 'Weather', 'Cameras', 'Library', 'Music', 'Energy'];
+    var PAGE_KEYS = ['home', 'controls', 'weather', 'cameras', 'library', 'music', 'energy'];
     var P_HOME = 0, P_CTL = 1, P_WX = 2, P_CAM = 3;
     var ORDER = [0, 1, 2, 3];
     var tabFocus = null;      // the toolbar at the top has the focus: 0 = the gear, 1.. = ORDER[n - 1]
     var tabsSig = '';
     var page = 0;
-    var sel = ['dock', null, null, null, null, null];   // focus per page: 'dock', 'edge:l', 'edge:r', 'eid:<id>', 'cam:<id>', 'day:<n>', 'lib', 'mus'
-    var selBeforeEdge = [null, null, null, null, null, null];
+    var sel = ['dock', null, null, null, null, null, null];   // focus per page: 'dock', 'edge:l', 'edge:r', 'eid:<id>', 'cam:<id>', 'day:<n>', 'lib', 'mus'
+    var selBeforeEdge = [null, null, null, null, null, null, null];
     var pageTimer = null;
 
     function pos(p) { return ORDER.indexOf(p); }
@@ -2012,7 +2017,9 @@
     function screenOn(p) { return (cfg.screensOff || []).indexOf(PAGE_KEYS[p]) < 0; }
 
     // A screen that's ticked and can show now (Library needs a Jellyfin sign-in).
-    function screenShows(p, off) { return (off || cfg.screensOff || []).indexOf(PAGE_KEYS[p]) < 0 && (p !== P_LIB || jfSignedIn()); }
+    function screenShows(p, off) {
+        return (off || cfg.screensOff || []).indexOf(PAGE_KEYS[p]) < 0 && (p !== P_LIB || jfSignedIn()) && (p !== P_EN || en.known);
+    }
 
     function computeOrder() {
         var o = [];
@@ -2068,6 +2075,8 @@
         updateFx();
         if (p === P_LIB) { libLoad(false); }
         if (p === P_MUS) { musLoad(false); }
+        if (p === P_EN) { enLoad(false); }
+        enAnimate();
     }
 
     // Toolbar (gear and tabs), dots, edge arrows and the darker veil behind the other pages.
@@ -4354,6 +4363,489 @@
         }
     }
 
+    // ------------------------------------------------------------------ Energy page
+    //
+    // Today's energy distribution, drawn like Home Assistant's own card: solar, grid, battery, gas
+    // and water around the home, with dots running along each flow. It reads what the Energy
+    // dashboard is set up with (energy/get_prefs) and today's hourly statistics from the recorder,
+    // and splits every hour into flows the same way Home Assistant does (solar charges the battery
+    // first, then goes to the grid, and so on), so the numbers match the card in Home Assistant.
+    // Those statistics are made once an hour, so like the card it can be up to an hour behind.
+    // The page is there only when Home Assistant has an Energy dashboard, and it fetches again
+    // every 5 minutes while you look at it. The dots are SVG animations, paused off the page.
+
+    var P_EN = 6;
+    var EN_REFRESH = 300000;
+    var EN_R = 96;
+    var EN_POS = { solar: [650, 140], gas: [1100, 140], grid: [200, 415], home: [1100, 415], battery: [650, 690], water: [1100, 690] };
+    // the flow box between the circles; the lines tuck 12px under the circles they join
+    var EN_X0 = EN_POS.grid[0] + EN_R - 12, EN_X1 = EN_POS.home[0] - EN_R + 12, EN_Y0 = EN_POS.solar[1] + EN_R - 12, EN_Y1 = EN_POS.battery[1] - EN_R + 12;
+    var EN_ICON = {
+        solar: '<path d="M-20 -6 h40 l6 22 h-52 Z M-8 -6 l-3 22 M8 -6 l3 22 M-23 5 h46" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>' +
+            '<circle cx="12" cy="-20" r="6" fill="currentColor"/>',
+        grid: '<path d="M0 -24 L-12 22 M0 -24 L12 22 M-14 -12 H14 M-18 0 H18 M-8 8 L8 22 M8 8 L-8 22" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>',
+        home: '<path d="M-22 -2 L0 -22 L22 -2 M-15 -8 V20 H15 V-8 M-5 20 V6 H5 V20" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>',
+        gas: '<path fill-rule="evenodd" d="M2 -26 C4 -16 16 -10 16 4 C16 16 8 23 0 23 C-8 23 -16 16 -16 5 C-16 -4 -10 -9 -8 -16 C-6 -10 -4 -7 -1 -6 C2 -12 3 -19 2 -26 Z M0 20 C-4 20 -7 17 -7 12 C-7 7 -3 4 -1 -1 C2 4 7 7 7 12 C7 17 4 20 0 20 Z" fill="currentColor"/>',
+        water: '<path d="M0 -24 C8 -12 16 -2 16 8 C16 17 9 23 0 23 C-9 23 -16 17 -16 8 C-16 -2 -8 -12 0 -24 Z" fill="currentColor"/>'
+    };
+
+    var en = { known: !!H.get('enKnown', false), data: null, at: 0, loading: false, error: '', gen: 0, html: '', units: null, unitsFor: '' };
+
+    // Which statistics each part of the diagram adds up, from the Energy dashboard's settings.
+    // Grids are written two ways: the current one (stat_energy_from / _to on the source) and the
+    // older flow_from / flow_to lists. Batteries are either totals (into / out of) or directions.
+    function enSources(prefs) {
+        var s = { solar: [], from_grid: [], to_grid: [], to_battery: [], from_battery: [], home: [], gas: [], water: [],
+                  grid: 0, gridReturn: false, battery: 0, directions: false, totalsTo: [], totalsFrom: [], soc: [],
+                  measured: { grid_to_battery: [], solar_to_battery: [], battery_to_home: [], battery_to_grid: [] } };
+        each((prefs && prefs.energy_sources) || [], function (src) {
+            if (src.type === 'solar' && src.stat_energy_from) { s.solar.push(src.stat_energy_from); }
+            else if (src.type === 'home' && src.stat_energy_to) { s.home = [src.stat_energy_to]; }
+            else if (src.type === 'gas' && src.stat_energy_from) { s.gas.push(src.stat_energy_from); }
+            else if (src.type === 'water' && src.stat_energy_from) { s.water.push(src.stat_energy_from); }
+            else if (src.type === 'grid') {
+                s.grid++;
+                if (src.stat_energy_from) { s.from_grid.push(src.stat_energy_from); }
+                if (src.stat_energy_to) { s.to_grid.push(src.stat_energy_to); s.gridReturn = true; }
+                each(src.flow_from || [], function (f) { if (f.stat_energy_from) { s.from_grid.push(f.stat_energy_from); } });
+                each(src.flow_to || [], function (f) { if (f.stat_energy_to) { s.to_grid.push(f.stat_energy_to); s.gridReturn = true; } });
+            } else if (src.type === 'battery') {
+                s.battery++;
+                if (src.stat_soc) { s.soc.push({ eid: src.stat_soc, cap: src.capacity, capEid: src.entity_capacity }); }
+                if (src.stat_energy_from || src.stat_energy_to) {
+                    if (src.stat_energy_to) { s.to_battery.push(src.stat_energy_to); s.totalsTo.push(src.stat_energy_to); }
+                    if (src.stat_energy_from) { s.from_battery.push(src.stat_energy_from); s.totalsFrom.push(src.stat_energy_from); }
+                } else {
+                    s.directions = true;
+                    var m = s.measured;
+                    if (src.stat_energy_from_grid) { s.to_battery.push(src.stat_energy_from_grid); m.grid_to_battery.push(src.stat_energy_from_grid); }
+                    if (src.stat_energy_from_solar) { s.to_battery.push(src.stat_energy_from_solar); m.solar_to_battery.push(src.stat_energy_from_solar); }
+                    if (src.stat_energy_to_home) { s.from_battery.push(src.stat_energy_to_home); m.battery_to_home.push(src.stat_energy_to_home); }
+                    if (src.stat_energy_to_grid) { s.from_battery.push(src.stat_energy_to_grid); m.battery_to_grid.push(src.stat_energy_to_grid); }
+                }
+            }
+        });
+        return s;
+    }
+
+    function enHas(s) { return !!(s && (s.grid || s.solar.length || s.battery || s.gas.length || s.water.length)); }
+
+    function enStatIds(s) {
+        var ids = [], add = function (list) { each(list, function (id) { if (ids.indexOf(id) < 0) { ids.push(id); } }); };
+        add(s.solar); add(s.from_grid); add(s.to_grid); add(s.to_battery); add(s.from_battery); add(s.home);
+        return ids;
+    }
+
+    // Called when the Energy dashboard's settings arrive: the page appears or goes, and loads.
+    function enPrefsChanged() {
+        var has = enHas(enSources(ha.energyPrefs));
+        if (has !== en.known) {
+            en.known = has;
+            H.set('enKnown', has);
+            pagesUpdate();
+        }
+        en.at = 0;
+        if (has && (page === P_EN || !en.data)) { enLoad(true); }
+    }
+
+    // Home Assistant's split of one hour (or one period) into flows, in its order of priority:
+    // excess grid into the battery, solar into the battery, solar to the grid, battery to the grid,
+    // grid into the battery, then solar, battery and grid to the home.
+    function enInfer(d, usedTotal) {
+        var toGrid = Math.max(d.to_grid || 0, 0), toBat = Math.max(d.to_battery || 0, 0), solar = Math.max(d.solar || 0, 0),
+            fromGrid = Math.max(d.from_grid || 0, 0), fromBat = Math.max(d.from_battery || 0, 0);
+        var used = usedTotal !== undefined ? usedTotal : fromGrid + solar + fromBat - toGrid - toBat;
+        var left = Math.max(used, 0);
+        var g2b = Math.max(0, Math.min(toBat, fromGrid - left));
+        toBat -= g2b; fromGrid -= g2b;
+        var s2b = Math.min(solar, toBat); toBat -= s2b; solar -= s2b;
+        var s2g = Math.min(solar, toGrid); toGrid -= s2g; solar -= s2g;
+        var b2g = Math.min(fromBat, toGrid); fromBat -= b2g;
+        var g2b2 = Math.min(fromGrid, toBat); g2b += g2b2; fromGrid -= g2b2;
+        var uSolar = Math.min(left, solar); left -= uSolar;
+        var uBat = Math.min(fromBat, left); left -= uBat;
+        var uGrid = Math.min(left, fromGrid);
+        return { used_solar: uSolar, used_grid: uGrid, used_battery: uBat, used_total: used,
+                 grid_to_battery: g2b, battery_to_grid: b2g, solar_to_battery: s2b, solar_to_grid: s2g };
+    }
+
+    // With batteries that measure their directions, those flows are taken as they are and only
+    // the rest is split as above.
+    function enSplit(d, m) {
+        if (!m) { return enInfer(d); }
+        var c = function (v) { return Math.max(v || 0, 0); };
+        var metered = function (meter, flow) { return meter === undefined ? 0 : flow; };
+        var g2b = c(m.grid_to_battery), s2b = c(m.solar_to_battery), b2h = c(m.battery_to_home), b2g = c(m.battery_to_grid);
+        var fromGrid = c(d.from_grid), toGrid = c(d.to_grid), solar = c(d.solar);
+        var toBat = c(d.to_battery) + metered(d.from_grid, g2b) + metered(d.solar, s2b);
+        var fromBat = c(d.from_battery) + b2h + metered(d.to_grid, b2g);
+        var used = fromGrid + solar + fromBat - toGrid - toBat;
+        var r = enInfer({ from_grid: Math.max(fromGrid - g2b, 0), to_grid: Math.max(toGrid - b2g, 0), solar: Math.max(solar - s2b, 0),
+                          to_battery: d.to_battery, from_battery: d.from_battery }, Math.max(used - b2h, 0));
+        r.grid_to_battery += g2b; r.solar_to_battery += s2b; r.battery_to_grid += b2g; r.used_battery += b2h; r.used_total = used;
+        return r;
+    }
+
+    // Today's numbers from the recorder's hourly changes (stats: { id: [{ start, change }] }).
+    function enCompute(s, stats) {
+        var times = {}, list = [], t;
+        function series(ids) {
+            if (!ids.length) { return null; }
+            var out = {};
+            each(ids, function (id) {
+                each(stats[id] || [], function (p) {
+                    if (p.change === null || p.change === undefined) { return; }
+                    out[p.start] = (out[p.start] || 0) + p.change;
+                    if (!times[p.start]) { times[p.start] = true; list.push(p.start); }
+                });
+            });
+            return out;
+        }
+        var S = { solar: series(s.solar), from_grid: series(s.from_grid), to_grid: series(s.to_grid), home: series(s.home) };
+        var measured = s.directions;
+        S.to_battery = series(measured ? s.totalsTo : s.to_battery);
+        S.from_battery = series(measured ? s.totalsFrom : s.from_battery);
+        var allTo = series(s.to_battery), allFrom = series(s.from_battery);
+        var M = measured ? { grid_to_battery: series(s.measured.grid_to_battery), solar_to_battery: series(s.measured.solar_to_battery),
+                             battery_to_home: series(s.measured.battery_to_home), battery_to_grid: series(s.measured.battery_to_grid) } : null;
+        list.sort(function (a, b) { return new Date(a).getTime() - new Date(b).getTime(); });
+        var tot = { used_total: 0, used_solar: 0, used_grid: 0, used_battery: 0, grid_to_battery: 0, battery_to_grid: 0, solar_to_battery: 0, solar_to_grid: 0 };
+        var at = function (ser) { return ser ? ser[t] || 0 : undefined; };
+        var mv = function (ser) { return ser ? ser[t] || 0 : 0; };
+        var sum = function (ser) { var v = 0, k; for (k in (ser || {})) { if (ser.hasOwnProperty(k)) { v += ser[k]; } } return v; };
+        for (var i = 0; i < list.length; i++) {
+            t = list[i];
+            var r = enSplit({ from_grid: at(S.from_grid), to_grid: at(S.to_grid), solar: at(S.solar), to_battery: at(S.to_battery), from_battery: at(S.from_battery) },
+                M ? { grid_to_battery: mv(M.grid_to_battery), solar_to_battery: mv(M.solar_to_battery), battery_to_home: mv(M.battery_to_home), battery_to_grid: mv(M.battery_to_grid) } : null);
+            var home = S.home ? S.home[t] : undefined;
+            r.used_total = home !== undefined && home !== null ? Math.max(home, 0) : r.used_total;
+            for (var k in tot) { if (tot.hasOwnProperty(k)) { tot[k] += r[k]; } }
+        }
+        var fromGrid = sum(S.from_grid), toGrid = sum(S.to_grid);
+        var d = {
+            solar: s.solar.length ? sum(S.solar) : null,
+            fromGrid: s.grid ? fromGrid : null,
+            toGrid: s.gridReturn ? toGrid : null,
+            batteryIn: s.battery ? sum(allTo) : null,
+            batteryOut: s.battery ? sum(allFrom) : null,
+            solarToHome: s.solar.length ? tot.used_solar : 0,
+            solarToGrid: s.solar.length && s.grid ? tot.solar_to_grid : 0,
+            solarToBattery: s.solar.length && s.battery ? tot.solar_to_battery : 0,
+            batteryToHome: s.battery ? Math.max(tot.used_battery, 0) : 0,
+            batteryToGrid: s.battery && s.grid ? tot.battery_to_grid : 0,
+            gridToBattery: s.battery && s.grid ? tot.grid_to_battery : 0,
+            gridToHome: s.grid ? Math.max(tot.used_grid, 0) : 0,
+            home: Math.max(0, tot.used_total)
+        };
+        d.homeToGrid = Math.max((d.toGrid || 0) - d.solarToGrid - d.batteryToGrid, 0);
+        return d;
+    }
+
+    // Gas and water keep their own units (m³, L, kWh ...), read once from the statistics' metadata.
+    function enUnits(s, done) {
+        var ids = s.gas.concat(s.water), key = ids.join(',');
+        if (!ids.length) { done({}); return; }
+        if (en.units && en.unitsFor === key) { done(en.units); return; }
+        haSend('recorder/get_statistics_metadata', { statistic_ids: ids }, function (ok, res) {
+            var u = {};
+            each((ok && res) || [], function (m) { u[m.statistic_id] = m.statistics_unit_of_measurement || m.display_unit_of_measurement || ''; });
+            en.units = u; en.unitsFor = key;
+            done(u);
+        });
+    }
+
+    function enLoad(force) {
+        var s = enSources(ha.energyPrefs);
+        if (!ha.connected || !enHas(s) || en.loading) { return; }
+        if (!force && en.at && Date.now() - en.at < EN_REFRESH) { return; }
+        var gen = ++en.gen, start = new Date();
+        start.setHours(0, 0, 0, 0);
+        en.loading = true;
+        enUnits(s, function (units) {
+            var ids = enStatIds(s), vids = s.gas.concat(s.water), got = {}, left = (ids.length ? 1 : 0) + (vids.length ? 1 : 0), failed = '';
+            function finish() {
+                if (--left > 0 || gen !== en.gen) { return; }
+                en.loading = false;
+                if (failed) { en.error = failed; renderEnergy(); return; }
+                en.error = '';
+                en.at = Date.now();
+                en.data = enCompute(s, got);
+                var vsum = function (list) {
+                    if (!list.length) { return null; }
+                    var v = 0;
+                    each(list, function (id) { each(got[id] || [], function (p) { if (p.change) { v += p.change; } }); });
+                    return v;
+                };
+                en.data.gas = vsum(s.gas);
+                en.data.water = vsum(s.water);
+                en.data.gasUnit = s.gas.length ? units[s.gas[0]] || '' : '';
+                en.data.waterUnit = s.water.length ? units[s.water[0]] || '' : '';
+                renderEnergy();
+            }
+            function ask(list, unitsArg) {
+                var args = { start_time: start.toISOString(), end_time: new Date().toISOString(), statistic_ids: list, period: 'hour', types: ['change'] };
+                if (unitsArg) { args.units = unitsArg; }
+                haSend('recorder/statistics_during_period', args, function (ok, res, err) {
+                    if (ok && res) { for (var id in res) { if (res.hasOwnProperty(id)) { got[id] = res[id]; } } }
+                    else { failed = 'Could not read today\'s energy from Home Assistant (' + ((err && err.message) || 'no answer') + ')'; }
+                    finish();
+                });
+            }
+            if (!left) { en.loading = false; return; }
+            if (ids.length) { ask(ids, { energy: 'kWh' }); }
+            if (vids.length) { ask(vids, null); }
+        });
+    }
+
+    // Combined state of charge, weighted by capacity like Home Assistant (equal weights without one).
+    function enSoc(s) {
+        var bats = [], known = [];
+        each(s.soc, function (b) {
+            var st = ha.states[b.eid], v = st ? parseFloat(st.state) : NaN;
+            if (!isFinite(v)) { return; }
+            var cap = b.cap;
+            if (!(cap > 0) && b.capEid && ha.states[b.capEid]) { cap = parseFloat(ha.states[b.capEid].state); }
+            bats.push({ v: v, cap: cap > 0 ? cap : null });
+            if (cap > 0) { known.push(cap); }
+        });
+        if (!bats.length) { return null; }
+        var mean = known.length ? known.reduce(function (a, b) { return a + b; }, 0) / known.length : 1, w = 0, sum = 0;
+        each(bats, function (b) { var c = b.cap || mean; w += c; sum += b.v * c; });
+        return sum / w;
+    }
+
+    function enSocEids() {
+        var out = [];
+        each(enSources(ha.energyPrefs).soc, function (b) { out.push(b.eid); if (b.capEid) { out.push(b.capEid); } });
+        return out;
+    }
+
+    // Energy in one unit for the whole diagram (the one the largest value reads best in), with
+    // two decimals below 10, one below 100 and none above, as Home Assistant shows them.
+    function enScale(max) {
+        var units = ['Wh', 'kWh', 'MWh', 'GWh'], i = 1, v = max || 0;
+        while (Math.abs(v) < 1 && i > 0 && v !== 0) { v *= 1000; i--; }
+        while (Math.abs(v) >= 1000 && i < units.length - 1) { v /= 1000; i++; }
+        return { unit: units[i], f: Math.pow(1000, 1 - i) };
+    }
+
+    function enNum(v, unit) {
+        var a = Math.abs(v || 0), dp = a < 10 ? 2 : a < 100 ? 1 : 0;
+        var s = (v || 0).toFixed(dp);
+        if (dp) { s = s.replace(/0+$/, '').replace(/\.$/, ''); }
+        return s + (unit ? ' ' + unit : '');
+    }
+
+    function enHasFlow(v) { return Math.round((v || 0) * 1000) / 1000 > 0; }
+
+    function enX(x) { return EN_X0 + (EN_X1 - EN_X0) * x / 100; }
+    function enY(y) { return EN_Y0 + (EN_Y1 - EN_Y0) * y / 100; }
+    function enPath(pts) {
+        // pts: ['M', x, y, 'L', x, y, 'C', x1, y1, x2, y2, x, y] in the box's 0..100 units
+        var out = '', i = 0, c, n;
+        while (i < pts.length) {
+            c = pts[i++];
+            n = c === 'C' ? 3 : 1;
+            out += c;
+            for (var j = 0; j < n; j++) { out += (j ? ' ' : '') + enX(pts[i]).toFixed(1) + ',' + enY(pts[i + 1]).toFixed(1); i += 2; }
+            out += ' ';
+        }
+        return out;
+    }
+
+    function enArrow(dir, x, y, color) {
+        var p = { l: 'M8 -6 L-2 0 L8 6 M-2 0 H14', r: 'M-8 -6 L2 0 L-8 6 M2 0 H-14', d: 'M-6 -8 L0 2 L6 -8 M0 2 V-14', u: 'M-6 8 L0 -2 L6 8 M0 -2 V14' }[dir];
+        return '<path transform="translate(' + x + ',' + y + ')" d="' + p + '" fill="none" stroke="' + color + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+    }
+
+    function enBatteryIcon(soc) {
+        var lvl = soc === null ? 0.7 : Math.max(0, Math.min(1, soc / 100)), h = Math.round(34 * lvl);
+        return '<rect x="-11" y="-20" width="22" height="40" rx="3" fill="none" stroke="currentColor" stroke-width="3.2"/>' +
+            '<rect x="-5" y="-25" width="10" height="5" rx="1.5" fill="currentColor"/>' +
+            '<rect x="-7" y="' + (16 - h) + '" width="14" height="' + h + '" rx="1.5" fill="currentColor"/>';
+    }
+
+    function enCircle(key, color, label, labelAbove, inner, extra) {
+        var c = EN_POS[key], x = c[0], y = c[1];
+        return '<g class="ennode en-' + key + '">' +
+            (extra || '<circle cx="' + x + '" cy="' + y + '" r="' + EN_R + '" class="encirc" stroke="' + color + '"/>') +
+            inner +
+            (label ? '<text class="enlabel" x="' + x + '" y="' + (labelAbove ? y - EN_R - 22 : y + EN_R + 46) + '" text-anchor="middle">' + label + '</text>' : '') + '</g>';
+    }
+
+    function enIcon(name, x, y, color) {
+        return '<g transform="translate(' + x + ',' + y + ')" style="color:' + (color || 'currentColor') + '">' + name + '</g>';
+    }
+
+    function enDot(id, cls, color, dur, reverse) {
+        return '<circle r="7" class="endot ' + cls + '" fill="' + color + '"><animateMotion dur="' + dur.toFixed(2) + 's" repeatCount="indefinite" calcMode="linear"' +
+            (reverse ? ' keyPoints="1;0" keyTimes="0;1"' : '') + '><mpath xlink:href="#' + id + '"/></animateMotion></circle>';
+    }
+
+    var EN_COL = { solar: '#ff9800', grid: '#488fc2', ret: '#8353d1', batIn: '#f06292', batOut: '#4db6ac', gas: '#8e021b', water: '#00bcd4', home: '#9aa0a6' };
+
+    function enSvg(s, d) {
+        var C = EN_COL, hasSolar = s.solar.length > 0, hasBat = s.battery > 0, hasGrid = s.grid > 0, hasGas = s.gas.length > 0, hasWater = s.water.length > 0;
+        var soc = hasBat ? enSoc(s) : null;
+        var sc = enScale(Math.max(d.home || 0, d.solar || 0, d.fromGrid || 0, d.toGrid || 0, d.batteryIn || 0, d.batteryOut || 0));
+        var E = function (v) { return enNum((v || 0) * sc.f, sc.unit); };
+        var lines = '', dots = '', nodes = '', P = EN_POS;
+        var flows = [d.solarToGrid, d.solarToHome, d.gridToHome, d.homeToGrid, d.solarToBattery, d.batteryToHome, d.gridToBattery, d.batteryToGrid];
+        var total = flows.reduce(function (a, b) { return a + (b || 0); }, 0) || 1;
+        // Home Assistant's 6 - share * 5 seconds, a little slower: these lines are much longer on a television
+        var dur = function (v) { return (6 - (v / total) * 5) * 1.6; };
+        var path = function (id, cls, color, dPath) {
+            lines += '<path id="enp-' + id + '" class="enline ' + cls + '" stroke="' + color + '" d="' + dPath + '"/>';
+        };
+        if (s.gridReturn && hasSolar) {
+            path('return', 'return', C.ret, hasBat ? enPath(['M', 45, 0, 'L', 45, 15, 'C', 45, 50, 35, 45, 15, 45, 'L', -5, 45])
+                : enPath(['M', 47, 0, 'L', 47, 15, 'C', 47, 55, 37, 50, 17, 50, 'L', -3, 50]));
+        }
+        if (hasSolar) {
+            path('solar', 'solar', C.solar, hasBat ? enPath(['M', 55, 0, 'L', 55, 15, 'C', 55, 50, 65, 45, 85, 45, 'L', 105, 45])
+                : enPath(['M', 53, 0, 'L', 53, 15, 'C', 53, 55, 63, 50, 83, 50, 'L', 103, 50]));
+        }
+        if (hasBat) {
+            path('battery-house', 'battery-house', C.batOut, enPath(['M', 55, 100, 'L', 55, 85, 'C', 55, 50, 65, 55, 85, 55, 'L', 105, 55]));
+            if (hasGrid) {
+                path('battery-grid', 'battery-grid', enHasFlow(d.batteryToGrid) && !enHasFlow(d.gridToBattery) ? C.ret : C.grid,
+                    enPath(['M', 45, 100, 'L', 45, 85, 'C', 45, 50, 35, 55, 15, 55, 'L', -5, 55]));
+            }
+        }
+        if (hasBat && hasSolar) { path('battery-solar', 'battery-solar', C.batIn, enPath(['M', 50, 0, 'L', 50, 100])); }
+        if (hasGrid) {
+            var gy = hasBat ? 50 : hasSolar ? 56 : 53;
+            path('grid', 'grid', C.grid, enPath(['M', -5, gy, 'L', 105, gy]));
+        }
+        if (enHasFlow(d.solarToGrid)) { dots += enDot('enp-return', 'return', C.ret, dur(d.solarToGrid)); }
+        if (enHasFlow(d.solarToHome)) { dots += enDot('enp-solar', 'solar', C.solar, dur(d.solarToHome)); }
+        if (enHasFlow(d.gridToHome)) { dots += enDot('enp-grid', 'grid', C.grid, dur(d.gridToHome)); }
+        if (enHasFlow(d.homeToGrid)) { dots += enDot('enp-grid', 'return', C.ret, dur(d.homeToGrid), true); }
+        if (enHasFlow(d.solarToBattery)) { dots += enDot('enp-battery-solar', 'battery-solar', C.batIn, dur(d.solarToBattery)); }
+        if (enHasFlow(d.batteryToHome)) { dots += enDot('enp-battery-house', 'battery-house', C.batOut, dur(d.batteryToHome)); }
+        if (enHasFlow(d.gridToBattery)) { dots += enDot('enp-battery-grid', 'battery-from-grid', C.grid, dur(d.gridToBattery), true); }
+        if (enHasFlow(d.batteryToGrid)) { dots += enDot('enp-battery-grid', 'battery-to-grid', C.ret, dur(d.batteryToGrid)); }
+        if (hasGas) {
+            lines += '<path id="enp-gas" class="enline gas" stroke="' + C.gas + '" d="M1100,' + (P.gas[1] + EN_R - 12) + ' V' + (P.home[1] - EN_R + 12) + '"/>';
+            if (enHasFlow(d.gas)) { dots += enDot('enp-gas', 'gas', C.gas, 2 * 1.6); }
+        }
+        if (hasWater) {
+            lines += '<path id="enp-water" class="enline water" stroke="' + C.water + '" d="M1100,' + (P.home[1] + EN_R - 12) + ' V' + (P.water[1] - EN_R + 12) + '"/>';
+            if (enHasFlow(d.water)) { dots += enDot('enp-water', 'water', C.water, 2 * 1.6); }
+        }
+
+        if (hasSolar) {
+            nodes += enCircle('solar', C.solar, 'Solar', true,
+                enIcon(EN_ICON.solar, P.solar[0], P.solar[1] - 30) +
+                '<text class="enval" x="' + P.solar[0] + '" y="' + (P.solar[1] + 42) + '" text-anchor="middle">' + E(d.solar) + '</text>');
+        }
+        if (hasGas) {
+            nodes += enCircle('gas', C.gas, 'Gas', true,
+                enIcon(EN_ICON.gas, P.gas[0], P.gas[1] - 30) +
+                '<text class="enval" x="' + P.gas[0] + '" y="' + (P.gas[1] + 42) + '" text-anchor="middle">' + esc(enNum(d.gas, d.gasUnit)) + '</text>');
+        }
+        if (hasGrid) {
+            var gx = P.grid[0], gyc = P.grid[1], gin = '';
+            gin += enIcon(EN_ICON.grid, gx, gyc - 42);
+            if (s.gridReturn) {
+                gin += enArrow('l', gx - 72, gyc + 2, C.ret) + '<text class="enval small" x="' + (gx - 54) + '" y="' + (gyc + 13) + '" fill="' + C.ret + '">' + E(d.toGrid) + '</text>';
+                gin += enArrow('r', gx - 66, gyc + 38, C.grid) + '<text class="enval small" x="' + (gx - 54) + '" y="' + (gyc + 49) + '" fill="' + C.grid + '">' + E(d.fromGrid) + '</text>';
+            } else {
+                gin += '<text class="enval" x="' + gx + '" y="' + (gyc + 42) + '" text-anchor="middle" fill="' + C.grid + '">' + E(d.fromGrid) + '</text>';
+            }
+            nodes += enCircle('grid', C.grid, 'Grid', false, gin);
+        }
+        if (hasBat) {
+            var bx = P.battery[0], by = P.battery[1], bin = '';
+            bin += enIcon(enBatteryIcon(soc), bx - (soc !== null ? 34 : 0), by - 46);
+            if (soc !== null) { bin += '<text class="enval" x="' + (bx - 12) + '" y="' + (by - 34) + '">' + Math.round(soc) + '%</text>'; }
+            bin += enArrow('d', bx - 62, by + 6, C.batIn) + '<text class="enval small" x="' + (bx - 46) + '" y="' + (by + 15) + '" fill="' + C.batIn + '">' + E(d.batteryIn) + '</text>';
+            bin += enArrow('u', bx - 62, by + 42, C.batOut) + '<text class="enval small" x="' + (bx - 46) + '" y="' + (by + 51) + '" fill="' + C.batOut + '">' + E(d.batteryOut) + '</text>';
+            nodes += enCircle('battery', C.batOut, 'Battery', false, bin);
+        }
+        if (hasWater) {
+            nodes += enCircle('water', C.water, 'Water', false,
+                enIcon(EN_ICON.water, P.water[0], P.water[1] - 30) +
+                '<text class="enval" x="' + P.water[0] + '" y="' + (P.water[1] + 42) + '" text-anchor="middle">' + esc(enNum(d.water, d.waterUnit)) + '</text>');
+        }
+        // Home: its ring shows where today's energy came from (solar, battery, grid)
+        var hx = P.home[0], hy = P.home[1], circ = 2 * Math.PI * EN_R, ring = '';
+        var rs = Math.max(d.solarToHome, 0), rb = Math.max(d.batteryToHome, 0), rg = Math.max(d.gridToHome, 0), rt = rs + rb + rg, off = 0;
+        if (rt > 0) {
+            each([[rs, C.solar], [rb, C.batOut], [rg, C.grid]], function (a) {
+                var len = circ * a[0] / rt;
+                if (len > 0) {
+                    ring += '<circle cx="' + hx + '" cy="' + hy + '" r="' + EN_R + '" class="encirc ring" stroke="' + a[1] + '" stroke-dasharray="' + len.toFixed(2) + ' ' + (circ - len).toFixed(2) +
+                        '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 ' + hx + ' ' + hy + ')"/>';
+                    off += len;
+                }
+            });
+            ring = '<circle cx="' + hx + '" cy="' + hy + '" r="' + EN_R + '" class="encirc" stroke="transparent"/>' + ring;
+        }
+        nodes += enCircle('home', C.home, '', false,
+            enIcon(EN_ICON.home, hx, hy - 30) +
+            '<text class="enval" x="' + hx + '" y="' + (hy + 42) + '" text-anchor="middle">' + E(d.home) + '</text>', ring || null);
+
+        return '<svg id="enSvg" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1144" height="739" viewBox="0 0 1300 840">' +
+            '<g class="enlines">' + lines + '</g><g class="endots">' + dots + '</g>' + nodes + '</svg>';
+    }
+
+    function enTime(ms) {
+        var d = new Date(ms), h = d.getHours(), m = ('0' + d.getMinutes()).slice(-2);
+        return cfg.clock24 ? h + ':' + m : ((h + 11) % 12 + 1) + ':' + m + (h < 12 ? ' am' : ' pm');
+    }
+
+    function renderEnergy() {
+        var box = $('enArea');
+        if (!box) { return; }
+        var s = enSources(ha.energyPrefs), html;
+        if (!en.data) {
+            html = '<div class="encard"><div class="enempty">' + esc(en.error ||
+                (!ha.connected ? 'Waiting for Home Assistant...' : !ha.energyPrefs ? 'Reading the Energy dashboard...' : 'Reading today\'s energy...')) + '</div></div>';
+        } else {
+            html = '<div class="encard">' + enSvg(s, en.data) +
+                '<div class="ennote">' + esc(en.error ? en.error : 'Energy today · from Home Assistant\'s Energy dashboard, which counts it once an hour · read at ' + enTime(en.at)) + '</div></div>';
+        }
+        if (html !== en.html) {          // a new copy restarts the dots, so only when something changed
+            en.html = html;
+            box.innerHTML = html;
+            // SVG animations put in after the page loaded don't start until their clock is set, and
+            // only once the browser has taken them in, so a moment later
+            setTimeout(function () {
+                var svg = $('enSvg');
+                if (svg && svg.setCurrentTime) { svg.setCurrentTime(0); }
+            }, 60);
+        }
+        enAnimate();
+    }
+
+    // The dots only run while the page is on screen.
+    function enAnimate() {
+        var svg = $('enSvg');
+        if (!svg || !svg.pauseAnimations) { return; }
+        if (page === P_EN) { svg.unpauseAnimations(); } else { svg.pauseAnimations(); }
+    }
+
+    function enStatus() {
+        var s = enSources(ha.energyPrefs);
+        if (!ha.energyPrefs) { return en.known ? 'waiting for Home Assistant' : 'no Energy dashboard found yet'; }
+        if (!enHas(s)) { return 'Home Assistant has no Energy dashboard'; }
+        var parts = [screenOn(P_EN) ? 'shown' : 'hidden (Settings > Screens)'];
+        parts.push([s.grid ? 'grid' : '', s.solar.length ? 'solar' : '', s.battery ? 'battery' + (s.directions ? ' (directions)' : '') : '',
+            s.gas.length ? 'gas' : '', s.water.length ? 'water' : ''].filter(function (x) { return x; }).join(', '));
+        parts.push(en.error ? en.error : en.at ? 'read at ' + enTime(en.at) : 'not read yet');
+        return parts.join(' · ');
+    }
+
+    setInterval(function () { if (page === P_EN) { enLoad(false); } }, 60000);
+
+    window.HavenEnergy = {
+        sources: function () { return enSources(ha.energyPrefs); },
+        data: function () { return en.data; },
+        compute: enCompute, split: enSplit, infer: enInfer, status: enStatus,
+        load: function () { enLoad(true); }
+    };
+
     // ------------------------------------------------------------------ Music page
     //
     // The optional 6th page, off until you turn it on in Settings > Screens: songs from Home
@@ -6333,7 +6825,8 @@
             var note = p === startPage() ? 'opens first, Back leads here'
                 : p === P_LIB && !jfSignedIn() ? 'appears once you sign in to Jellyfin'
                 : p === P_HOME && !screenOn(p) ? 'hidden with its app dock'
-                : p === P_MUS ? 'songs from Home Assistant\'s media folder' : '';
+                : p === P_MUS ? 'songs from Home Assistant\'s media folder'
+                : p === P_EN ? (en.known ? 'today\'s energy from Home Assistant' : 'appears once Home Assistant has an Energy dashboard') : '';
             html += '<li class="item' + (screenOn(p) ? ' checked' : '') + (scr.moving === p ? ' moving' : '') + (scr.row === i ? ' focused' : '') +
                 '" data-screen="' + PAGE_KEYS[p] + '"><span class="box"></span><span class="name">' + PAGE_NAMES[p] + '</span>' +
                 '<span class="where">' + note + '</span><span class="val">' + (scr.moving === p ? '↕ ' : '') + (i + 1) + '</span></li>';
@@ -6538,6 +7031,7 @@
             ['Jellyfin', jfStatus()],
             ['Jellyfin player', vpStatus()],
             ['Music', musStatus()],
+            ['Energy', enStatus()],
             ['Camera player', (H.get('camPlayer', null) ? H.get('camPlayer', null) + ' (worked last time)' : 'not used yet') +
                 (cam.lastError ? ' · last problem: ' + cam.lastError : '')]
         ];

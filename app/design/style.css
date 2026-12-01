@@ -2110,3 +2110,24 @@
     outline: 3px dashed var(--ok);
     outline-offset: -3px;
 }
+
+/* ---------------------------------------------------------- Energy page */
+/* Today's energy distribution, drawn like Home Assistant's card: one SVG on a card, colours
+   from Home Assistant's energy palette. The dots are SVG animations, paused off the page. */
+
+#enArea { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.encard {
+    position: absolute; left: 250px; top: 132px; width: 1420px; height: 900px;
+    background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 36px;
+}
+/* drawn at 88% inside the card, which leaves room around the labels and the note */
+#enSvg { position: absolute; left: 138px; top: 44px; overflow: visible; }
+.encirc { fill: var(--panel-bg); stroke-width: 6px; }
+.encirc.ring { fill: none; }
+.enline { fill: none; stroke-width: 4px; }
+.enlabel { fill: var(--fg-dim); font-size: 30px; }
+.enval { fill: var(--fg); font-size: 36px; font-weight: 500; }
+.enval.small { font-size: 29px; }
+.ennode g { color: var(--fg); }
+.ennote { position: absolute; left: 60px; right: 60px; bottom: 34px; text-align: center; color: var(--fg-dim); font-size: 24px; }
+.enempty { position: absolute; left: 0; right: 0; top: 400px; text-align: center; color: var(--fg-dim); font-size: 34px; }
