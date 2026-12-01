@@ -47,6 +47,45 @@
 
     var MAX_SENSORS = 30, MAX_BUTTONS = 48, MAX_CAMERAS = 9;
 
+    // ------------------------------------------------------------------ themes
+    //
+    // A theme is the dark/light palette in style.css (its --var block) plus the variables it
+    // overrides here. Settings > Theme picks one; 'auto' is Default by night, Light by day.
+    // To make a theme: copy an entry, change the id and label, list only the variables it changes.
+    // dark: true keeps the white-on-dark icon colours in style.css, false is a light palette.
+    var THEMES = [
+        { id: 'dark', label: 'Default', dark: true, vars: {} },
+        { id: 'light', label: 'Light', dark: false, vars: {} },
+        { id: 'slate', label: 'Slate', dark: true, vars: {
+            '--fg': '#eaf0f4', '--fg-dim': 'rgba(234, 240, 244, 0.62)',
+            '--card-bg': 'rgba(30, 38, 44, 0.6)', '--card-border': 'rgba(255, 255, 255, 0.13)',
+            '--tile-bg': 'rgba(255, 255, 255, 0.13)', '--tile-border': 'rgba(255, 255, 255, 0.2)',
+            '--focus-bg': '#eaf0f4', '--focus-fg': '#0f171c',
+            '--panel-bg': '#141b20', '--panel-fg': '#eaf0f4', '--panel-dim': 'rgba(234, 240, 244, 0.55)',
+            '--panel-soft': 'rgba(255, 255, 255, 0.06)', '--panel-hover': 'rgba(255, 255, 255, 0.12)',
+            '--panel-border': 'rgba(255, 255, 255, 0.1)',
+            '--toast-bg': 'rgba(18, 24, 29, 0.94)', '--toast-fg': '#eaf0f4',
+            '--chip-bg': 'rgba(30, 38, 44, 0.6)', '--chip-fg': '#eaf0f4',
+            '--chip-on-bg': '#8fe3d0', '--chip-on-fg': '#052621',
+            '--veil': 'rgba(6, 12, 14, 0.6)', '--icon-bg': 'rgba(255, 255, 255, 0.12)',
+            '--ok': '#8fe3b0', '--music': '#8fe3d0',
+            '--wx': '#7fcfe0', '--wx-focus': '#2b7f96', '--bar': '#8fe3d0'
+        } }
+    ];
+
+    // Every theme above, plus the sun-driven automatic one, for the Theme setting.
+    function themeOptions() {
+        var out = [];
+        each(THEMES, function (t) { out.push([t.id, t.label]); });
+        out.push(['auto', 'Auto (Default by night, Light by day)']);
+        return out;
+    }
+
+    function themeById(id) {
+        for (var i = 0; i < THEMES.length; i++) { if (THEMES[i].id === id) { return THEMES[i]; } }
+        return THEMES[0];                    // a theme that left the list falls back to the default
+    }
+
     // ------------------------------------------------------------------ settings
 
     var SETTINGS_DEF = [
@@ -57,7 +96,7 @@
         { key: 'motion', label: 'Slow wallpaper motion', options: [[false, 'Off (fastest)'], [true, 'On']] },
         { key: 'season', label: 'Seasonal effects', options: [] },     // filled in by fxOptions()
         { key: 'wxStyle', label: 'Weather style', options: [['a', 'Today and week'], ['b', 'Next 24 hours and week']] },
-        { key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Auto (light by day)']] },
+        { key: 'theme', label: 'Theme', options: [] },     // filled in by themeOptions()
         { key: 'clock24', label: 'Clock', options: [[true, '24-hour'], [false, '12-hour']] },
         { key: 'icons', label: 'Tile icons', options: [['simple', 'Simple'], ['original', 'App icons']] },
         { key: 'captions', label: 'Wallpaper names', options: [[true, 'Show'], [false, 'Hide']] },
@@ -197,20 +236,30 @@
 
     // ------------------------------------------------------------------ theme
 
-    function applyTheme() {
-        var dark = cfg.theme === 'dark';
-        if (cfg.theme === 'auto') {
-            var sun = ha.states['sun.sun'];
-            if (sun && (sun.state === 'below_horizon' || sun.state === 'above_horizon')) {
-                dark = sun.state === 'below_horizon';
-            } else {
-                var h = new Date().getHours();
-                dark = h < 7 || h >= 19;
-            }
+    function themeNow() {
+        if (cfg.theme !== 'auto') { return themeById(cfg.theme); }
+        var sun = ha.states['sun.sun'], dark;
+        if (sun && (sun.state === 'below_horizon' || sun.state === 'above_horizon')) {
+            dark = sun.state === 'below_horizon';
+        } else {
+            var h = new Date().getHours();
+            dark = h < 7 || h >= 19;
         }
-        var stage = $('stage');
-        var want = 'theme-' + (dark ? 'dark' : 'light') + (/avplay-on/.test(stage.className) ? ' avplay-on' : '');
+        return themeById(dark ? 'dark' : 'light');
+    }
+
+    var appliedTheme = '', appliedVars = [];
+    function applyTheme() {
+        var t = themeNow(), stage = $('stage'), k;
+        var want = 'theme-' + (t.dark ? 'dark' : 'light') + (/avplay-on/.test(stage.className) ? ' avplay-on' : '');
         if (stage.className !== want) { stage.className = want; }
+        if (appliedTheme === t.id) { return; }        // set the palette only when the theme changes
+        appliedTheme = t.id;
+        each(appliedVars, function (n) { stage.style.removeProperty(n); });
+        appliedVars = [];
+        for (k in t.vars) {
+            if (t.vars.hasOwnProperty(k)) { stage.style.setProperty(k, t.vars[k]); appliedVars.push(k); }
+        }
     }
 
     // ------------------------------------------------------------------ clock
@@ -1074,6 +1123,7 @@
     var FX_STOPS = 24;
 
     each(SETTINGS_DEF, function (def) { if (def.key === 'season') { def.options = fxOptions(); } });
+    each(SETTINGS_DEF, function (def) { if (def.key === 'theme') { def.options = themeOptions(); } });
     if (cfg.season === 'on') { cfg.season = 'p:snow'; save('season'); }   // the first test build's "Snow"
 
     var fx = { sig: '', on: false, name: null, why: '', count: 0, plan: null, fps: null, kf: 0, bdayToast: '' };

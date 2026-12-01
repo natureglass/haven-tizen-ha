@@ -37,6 +37,9 @@
     --veil: rgba(4, 8, 16, 0.58);
     --icon-bg: rgba(255, 255, 255, 0.12);
     --music: #ffd27a;
+    --wx: #7fb8ff;
+    --wx-focus: #2f6fd0;
+    --bar: #ffd27a;
 }
 
 #stage.theme-light {
@@ -69,6 +72,9 @@
     --veil: rgba(240, 242, 246, 0.6);
     --icon-bg: rgba(16, 20, 28, 0.08);
     --music: #b9780a;
+    --wx: #3d84e0;
+    --wx-focus: #8cc2ff;
+    --bar: #ffd27a;
 }
 
 #stage {
@@ -173,10 +179,8 @@
     z-index: 2;
 }
 
-.wday .pp { color: #7fb8ff; }
-.theme-light .wday .pp { color: #3d84e0; }
-.theme-dark .wday.focused .pp { color: #2f6fd0; }
-.theme-light .wday.focused .pp { color: #8cc2ff; }
+.wday .pp { color: var(--wx); }
+.wday.focused .pp { color: var(--wx-focus); }
 
 /* ---- style A: large card + seven columns */
 .whero { left: 110px; top: 150px; width: 620px; height: 800px; padding: 44px 48px; }
@@ -210,7 +214,7 @@
 .wcol .hi { font-size: 34px; font-weight: 500; }
 .wcol .lo { font-size: 28px; color: var(--fg-dim); }
 .wcol .range { position: relative; width: 12px; height: 330px; margin: 14px 0; border-radius: 6px; background: var(--card-border); }
-.wcol .range b { position: absolute; left: 0; right: 0; border-radius: 6px; background: linear-gradient(to top, #7fb8ff, #ffb15c); }
+.wcol .range b { position: absolute; left: 0; right: 0; border-radius: 6px; background: linear-gradient(to top, var(--wx), #ffb15c); }
 .wcol .pp { display: flex; align-items: center; margin-top: auto; font-size: 23px; }
 .wcol .pp .drp { width: 18px; height: 22px; margin-right: 6px; fill: currentColor; }
 .wcol .wind { font-size: 19px; margin-top: 8px; color: var(--fg-dim); }
@@ -232,8 +236,7 @@
 .whours { position: absolute; left: 40px; top: 52px; }
 .wfill { fill: rgba(255, 177, 92, 0.25); }
 .wline { fill: none; stroke: #ffb15c; stroke-width: 4; stroke-linejoin: round; }
-.wbar { fill: #7fb8ff; opacity: 0.55; }
-.theme-light .wbar { fill: #3d84e0; }
+.wbar { fill: var(--wx); opacity: 0.55; }
 .wtt { font-size: 24px; fill: currentColor; text-anchor: middle; }
 .wht { font-size: 19px; fill: currentColor; opacity: 0.6; text-anchor: middle; }
 .wnote { margin-top: 90px; text-align: center; font-size: 26px; color: var(--fg-dim); }
@@ -253,16 +256,14 @@
 .wi-ray { stroke: #ffd27a; stroke-width: 4; stroke-linecap: round; }
 .wi-cloud { fill: #e9eef6; }
 .wi-cloud2 { fill: #b9c3d3; }
-.wi-rain { stroke: #7fb8ff; stroke-width: 4; stroke-linecap: round; }
+.wi-rain { stroke: var(--wx); stroke-width: 4; stroke-linecap: round; }
 .wi-snow { fill: #e9eef6; }
 .wi-fog { fill: none; stroke: #b9c3d3; stroke-width: 6; stroke-linecap: round; }
 .theme-light .wi-cloud, .theme-light .wi-snow { fill: #fff; stroke: rgba(16, 20, 28, 0.16); stroke-width: 1.5; }
-.theme-light .wi-rain { stroke: #3d84e0; }
 .theme-dark .wday.focused .wi-cloud, .theme-dark .wday.focused .wi-snow { fill: #cfd7e3; }
 .theme-dark .wday.focused .wi-cloud2 { fill: #8e9aae; }
-.theme-dark .wday.focused .wi-rain { stroke: #2f6fd0; }
+.wday.focused .wi-rain { stroke: var(--wx-focus); }
 .theme-light .wday.focused .wi-cloud, .theme-light .wday.focused .wi-snow { fill: #fff; stroke: none; }
-.theme-light .wday.focused .wi-rain { stroke: #8cc2ff; }
 
 /* ---------------------------------------------------------- Jellyfin panel (Settings > Jellyfin) */
 
@@ -390,7 +391,7 @@
 .lcard.focused .art { transform: scale(1.06); box-shadow: 0 0 0 5px var(--focus-bg), 0 24px 50px rgba(0, 0, 0, 0.5); }
 .lcard.wait .art { opacity: 0.35; }
 .lcard .pbar { position: absolute; left: 16px; right: 16px; bottom: 14px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.3); }
-.lcard .pbar b { display: block; height: 100%; border-radius: 3px; background: #ffd27a; }
+.lcard .pbar b { display: block; height: 100%; border-radius: 3px; background: var(--bar); }
 .lcard .tick {
     position: absolute;
     right: 10px;
@@ -502,7 +503,7 @@
 #libDetail .btn .ic { margin-right: 12px; font-size: 22px; }
 #libDetail .btn small { margin-left: 10px; font-size: 21px; font-weight: 400; opacity: 0.7; }
 #libDetail .resbar { width: 340px; height: 6px; margin-top: 14px; border-radius: 3px; background: rgba(255, 255, 255, 0.25); }
-#libDetail .resbar b { display: block; height: 100%; border-radius: 3px; background: #ffd27a; }
+#libDetail .resbar b { display: block; height: 100%; border-radius: 3px; background: var(--bar); }
 #libDetail .dsim { position: absolute; left: 70px; right: 0; bottom: 70px; overflow: hidden; }
 #libDetail .dsim h3 { margin: 0 0 14px 44px; font-size: 22px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(255, 255, 255, 0.62); }
 #libDetail .dsim .lstrip { padding: 10px 0 10px 40px; }

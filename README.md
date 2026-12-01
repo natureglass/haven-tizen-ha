@@ -113,7 +113,9 @@ the home screen.
   its own card: solar, grid, battery (with its charge), gas and water around your home, with
   dots running along every flow, faster where more energy went. It appears by itself once Home
   Assistant has an Energy dashboard.
-- **Dark, light or auto theme:** auto follows `sun.sun`.
+- **Themes:** Default (dark), Light and Slate, picked in Settings > Theme; a theme is one entry
+  in a table, so adding your own is a dozen colours. Auto follows `sun.sun` (`Default` at night,
+  `Light` by day).
 - **Seasonal and weather effects:** snow, rain, storms, fog, stars, autumn leaves, Halloween,
   Valentine's Day, St. Patrick's Day, spring blossoms, Fourth of July and New Year fireworks,
   and confetti on birthdays from your Home Assistant calendar. Light enough for a 2018 TV.
@@ -667,6 +669,18 @@ Rules for `design.js`:
 - Use `window.Haven` for anything TV-specific.
 - Call `Haven.ready()` once the screen is drawn. If it doesn't, the shell rolls the change
   back.
+
+**Themes:** `THEMES` in `design.js` is the whole theme system. Each entry is an id, a name,
+whether it is a dark or a light palette, and the CSS variables it overrides — Settings > Theme
+lists them, and `auto` picks `dark` at night and `light` by day. The base palettes stay in
+`style.css` (`#stage.theme-dark` / `#stage.theme-light`), so a theme is usually a dozen colours:
+
+```js
+{ id: 'warm', label: 'Warm', dark: true, vars: { '--fg': '#fff3e0', '--bar': '#ffb15c' } }
+```
+
+Anything painted with a literal colour in `style.css` ignores the picker, so give it a
+variable (`--wx`, `--bar`, …) instead when it belongs to the theme.
 
 Needs a reinstall: anything in `config.xml`, `shell-config.js` (address default, token),
 `index.html` and `shell/boot.js`. Copy your favourite design back into `app/design/` before
