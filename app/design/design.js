@@ -462,6 +462,14 @@
             fields: 'PrimaryImageAspectRatio,RunTimeTicks,UserData', enableUserData: true } });
     }
 
+    // The episode right after `ep` in its series, across seasons: the list starts at `ep`,
+    // so the second item is the next one (one item means the series ends there).
+    function jfEpisodeAfter(seriesId, episodeId) {
+        return jfRequest('GET', '/Shows/' + seriesId + '/Episodes', { query: { userId: jf.userId, startItemId: episodeId, limit: 2,
+            fields: 'PrimaryImageAspectRatio,RunTimeTicks,UserData', enableUserData: true,
+            sortBy: 'ParentIndexNumber,IndexNumber', sortOrder: 'Ascending' } });
+    }
+
     function jfSimilar(id, limit) {
         return jfRequest('GET', '/Items/' + id + '/Similar', { query: { userId: jf.userId, limit: limit || 10, fields: JF_FIELDS } });
     }
@@ -1022,7 +1030,7 @@
         caps: jfDetectCaps, profile: jfDeviceProfile, normalize: jfNormalize, defaultUrl: jfDefaultUrl,
         session: function () { return { url: jf.url, userId: jf.userId, userName: jf.userName, state: jf.state, signedIn: jfSignedIn() }; },
         views: jfViews, items: jfItems, resume: jfResume, latest: jfLatest, item: jfItem, similar: jfSimilar, image: jfImage,
-        seasons: jfSeasons, episodes: jfEpisodes, nextUp: jfNextUp,
+        seasons: jfSeasons, episodes: jfEpisodes, nextUp: jfNextUp, episodeAfter: jfEpisodeAfter,
         playbackInfo: jfPlaybackInfo, resolve: jfResolve, report: jfReport,
         play: function (id, opts) { return jfPlaybackInfo(id, opts).then(function (info) { return jfResolve(id, info); }); },
         player: function () {
@@ -3302,6 +3310,13 @@
         return eps[0] || null;
     }
 
+    // 10 minutes or less left of an episode that was actually started.
+    function libAlmostDone(ep) {
+        var u = (ep && ep.UserData) || {};
+        return u.PlaybackPositionTicks > 0 && ep.RunTimeTicks > 0 &&
+            ep.RunTimeTicks - u.PlaybackPositionTicks <= 10 * 60 * JF_TICKS;
+    }
+
     // Plays one episode straight away; the player negotiates the tracks like it does for a film.
     function libPlayEpisode(ep) {
         jfItem(ep.Id).then(function (full) {
@@ -3387,6 +3402,14 @@
             d.similar = (r && r.Items) || [];
             libRenderDetail();
         }, function () { /* the row just stays empty */ });
+        // An episode opened on its own (from Continue Watching) still knows what follows it.
+        if (base.Type === 'Episode' && base.SeriesId) {
+            jfEpisodeAfter(base.SeriesId, base.Id).then(function (r) {
+                if (lib.detail !== d) { return; }
+                d.next = (r && r.Items && r.Items[1]) || null;
+                libRenderDetail();
+            }, function () { /* the button just stays off */ });
+        }
         libApplyFocus();
     }
 
@@ -3418,6 +3441,10 @@
             return b;
         }
         if (u.PlaybackPositionTicks > 0) { b.push({ k: 'resume', html: '<span class="ic">&#9654;</span>Resume<small>from ' + libClock(u.PlaybackPositionTicks) + '</small>' }); }
+        // An episode that is nearly over offers the one after it, as a series page does.
+        if (it.Type === 'Episode' && d.next && libAlmostDone(it)) {
+            b.push({ k: 'after', html: '<span class="ic">&#9654;</span>Play next<small>' + esc((libSeriesLabel(d.next) || '') + ' ' + (d.next.Name || '')) + '</small>' });
+        }
         b.push({ k: 'play', html: u.PlaybackPositionTicks > 0 ? '<span class="ic">&#8634;</span>Play from start' : '<span class="ic">&#9654;</span>Play' });
         if (d.full) {
             var st = libStreams(d.full);
@@ -3572,6 +3599,7 @@
             if (b.k === 'audio' && st) { trkOpen(st, d.audio, d.sub, 0, libPickTrack); return true; }
             else if (b.k === 'subs' && st) { trkOpen(st, d.audio, d.sub, 1, libPickTrack); return true; }
             else if (b.k === 'next' && d.series) { var nx = libNextEpisode(d); if (nx) { libPlayEpisode(nx); } return true; }
+            else if (b.k === 'after' && d.next) { libPlayEpisode(d.next); return true; }
             else if (b.k === 'resume' || b.k === 'play') { libPlay(d, b.k === 'resume'); return true; }
         } else { return false; }
         libRenderDetail();
@@ -4321,6 +4349,8 @@
             libOpenDetail(d.item, { si: d.series.si });      // fresh watched state on the episode list
         } else if (d && d.item && d.item.Id === item.Id) {
             libOpenDetail(d.item, { audio: tracks.audio, sub: tracks.sub, full: d.full });
+        } else if (d && d.item && item.SeriesId && d.item.Id !== item.Id) {
+            libOpenDetail(item);                             // Play next left the page on the old episode
         }
     }
 
