@@ -566,6 +566,9 @@ Settings > Screens; if the screen you pick is hidden, the setting says so.
   ones you are part way through. *Play* at the top (it reads *Resume* when you were part way
   through) starts the next episode across all seasons, using Jellyfin's *Next up* and leaving
   specials out, and OK on any episode starts it straight away.
+- **An episode on its own:** a card in *Continue watching* opens that episode's page. With ten
+  minutes or less left it also offers *Play next*, naming the episode that follows it (the
+  next season's first episode after a finale); on the last episode of a series there is none.
 
 **Playing:** *Resume*, *Play* or *Play from start* in the details view.
 - **The player:** Samsung's AVPlay, the TV's own video engine, so MKV, HEVC, HDR10 and Dolby
