@@ -682,6 +682,11 @@ lists them, and `auto` picks `dark` at night and `light` by day. The base palett
 Anything painted with a literal colour in `style.css` ignores the picker, so give it a
 variable (`--wx`, `--bar`, …) instead when it belongs to the theme.
 
+Two variables change more than colour: `--r` scales every corner (`0` is square, `1` is the
+design's own radii — Night City uses `0`) and `--font` swaps the typeface. `"Haven Tomorrow"`
+is embedded in `style.css` (SIL Open Font License); add your own `@font-face` there and a theme
+can name it, since the TV has no fonts beyond Samsung One.
+
 Needs a reinstall: anything in `config.xml`, `shell-config.js` (address default, token),
 `index.html` and `shell/boot.js`. Copy your favourite design back into `app/design/` before
 reinstalling, so it becomes the new fallback.

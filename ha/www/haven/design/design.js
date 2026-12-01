@@ -73,6 +73,8 @@
         } },
         // Night City: the palette of the MIT "Blade Runner" Obsidian theme by DuckTapeKiller.
         { id: 'nightcity', label: 'Night City', dark: true, vars: {
+            '--r': '0',                        // machined, straight corners
+            '--font': '"Haven Tomorrow", "SamsungOne", sans-serif',
             '--fg': '#eef4fb', '--fg-dim': 'rgba(200, 211, 226, 0.7)',
             '--card-bg': 'rgba(11, 15, 24, 0.62)', '--card-border': 'rgba(94, 220, 240, 0.18)',
             '--tile-bg': 'rgba(21, 28, 40, 0.62)', '--tile-border': 'rgba(94, 220, 240, 0.22)',
