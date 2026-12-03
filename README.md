@@ -113,9 +113,11 @@ the home screen.
   its own card: solar, grid, battery (with its charge), gas and water around your home, with
   dots running along every flow, faster where more energy went. It appears by itself once Home
   Assistant has an Energy dashboard.
-- **Themes:** Default (dark), Light and Slate, picked in Settings > Theme; a theme is one entry
-  in a table, so adding your own is a dozen colours. Auto follows `sun.sun` (`Default` at night,
-  `Light` by day).
+- **Themes:** Default (dark), Light, Slate, Night City, Comic Book, Woodtype, Switch and
+  Geocities 98, picked in Settings > Theme; a theme is one entry in a table, so adding your own
+  is a dozen colours. A theme can also carry a typeface and draw its own chrome — the inked
+  panels of Comic Book, the slab shadows of Woodtype, the console rings of Switch. Auto follows
+  `sun.sun` (`Default` at night, `Light` by day).
 - **Seasonal and weather effects:** snow, rain, storms, fog, stars, autumn leaves, Halloween,
   Valentine's Day, St. Patrick's Day, spring blossoms, Fourth of July and New Year fireworks,
   and confetti on birthdays from your Home Assistant calendar. Light enough for a 2018 TV.
