@@ -50,25 +50,25 @@
     // ------------------------------------------------------------------ settings
 
     var SETTINGS_DEF = [
-        { key: 'interval', label: 'Change wallpaper',
+        { sec: 'Wallpaper', key: 'interval', label: 'Change wallpaper',
           options: [[30, 'Every 30 seconds'], [60, 'Every minute'], [300, 'Every 5 minutes'], [1800, 'Every 30 minutes'], [0, 'Never']] },
         { key: 'source', label: 'Wallpapers',
           options: [['both', 'Built-in + Home Assistant'], ['ha', 'Home Assistant'], ['builtin', 'Built-in']] },
         { key: 'motion', label: 'Slow wallpaper motion', options: [[false, 'Off (fastest)'], [true, 'On']] },
-        { key: 'season', label: 'Seasonal effects', options: [] },     // filled in by fxOptions()
-        { key: 'wxStyle', label: 'Weather style', options: [['a', 'Today and week'], ['b', 'Next 24 hours and week']] },
-        { key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Auto (light by day)']] },
-        { key: 'clock24', label: 'Clock', options: [[true, '24-hour'], [false, '12-hour']] },
-        { key: 'icons', label: 'Tile icons', options: [['simple', 'Simple'], ['original', 'App icons']] },
         { key: 'captions', label: 'Wallpaper names', options: [[true, 'Show'], [false, 'Hide']] },
-        { key: '_screens', label: 'Screens', action: 'screens' },
+        { key: 'season', label: 'Seasonal effects', options: [] },     // filled in by fxOptions()
+        { sec: 'Clock and weather', key: 'clock24', label: 'Clock', options: [[true, '24-hour'], [false, '12-hour']] },
+        { key: 'wxStyle', label: 'Weather style', options: [['a', 'Today and week'], ['b', 'Next 24 hours and week']] },
+        { sec: 'Look', key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Auto (light by day)']] },
+        { key: 'icons', label: 'Tile icons', options: [['simple', 'Simple'], ['original', 'App icons']] },
+        { sec: 'Screens and dock', key: '_screens', label: 'Screens', action: 'screens' },
         { key: '_apps', label: 'Apps in the dock', action: 'apps' },
         { key: '_widgets', label: 'Home Assistant widgets', action: 'widgets' },
         { key: 'senLoc', label: 'Sensors location', options: [['home', 'Home'], ['controls', 'Controls']] },
-        { key: '_jellyfin', label: 'Jellyfin', action: 'jellyfin' },
+        { sec: 'Services', key: '_jellyfin', label: 'Jellyfin', action: 'jellyfin' },
         { key: 'musDir', label: 'Music folder', options: [] },            // filled in by musDirOptions()
         { key: '_address', label: 'Home Assistant address', action: 'address' },
-        { key: '_update', label: 'Check for design update', action: 'update' },
+        { sec: 'System', key: '_update', label: 'Check for design update', action: 'update' },
         { key: '_diag', label: 'Installed apps and status', action: 'diag' }
     ];
 
@@ -169,7 +169,7 @@
             '</section>' +
             '<section id="trk" hidden></section>' +
             '<section id="settings" class="overlay" hidden><div class="panel">' +
-                '<h2>Haven settings</h2><ul id="settingsRows"></ul>' +
+                '<h2>Haven settings</h2><div id="settingsRows"></div>' +
                 '<p class="hint">Up / Down to choose &middot; Left / Right to change &middot; Back to close</p></div></section>' +
             '<section id="picker" class="overlay" hidden><div class="panel wide">' +
                 '<h2>Home Assistant widgets</h2><p id="pickCount" class="hint left"></p><ul id="pickList" class="picklist"></ul>' +
@@ -6082,16 +6082,30 @@
         return def.options[optionIndex(def)][1];
     }
 
+    // Rows keep a flat index (setRow) and are only grouped for display: a heading, then its cards.
     function renderSettings() {
-        var ul = $('settingsRows');
-        ul.innerHTML = '';
+        var box = $('settingsRows');
+        box.innerHTML = '';
+        var sec = null, grid = null;
         each(SETTINGS_DEF, function (def, i) {
+            if (def.sec && def.sec !== sec) {
+                sec = def.sec;
+                var wrap = document.createElement('div');
+                wrap.className = 'setSec';
+                var head = document.createElement('h3');
+                head.textContent = sec;
+                grid = document.createElement('div');
+                grid.className = 'setGrid';
+                wrap.appendChild(head);
+                wrap.appendChild(grid);
+                box.appendChild(wrap);
+            }
             var li = document.createElement('li');
             li.innerHTML = '<span class="label"></span><span class="value' + (def.action ? ' action' : '') + '"></span>';
             li.firstChild.textContent = def.label;
             li.lastChild.textContent = valueText(def);
             if (i === setRow) { li.className = 'focused'; }
-            ul.appendChild(li);
+            grid.appendChild(li);
         });
     }
 
