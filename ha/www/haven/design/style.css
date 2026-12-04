@@ -1396,19 +1396,49 @@
     padding: 0;
 }
 
-/* compact rows: 18 settings must fit a 1080p screen */
+/* Settings as cards in six groups: sections stack in two columns and every value keeps its own
+   line, so the whole panel still fits a 1080p screen without scrolling */
+#settings .panel { width: 1400px; }
+
+#settingsRows { column-count: 2; column-gap: 28px; }
+
+.setSec { break-inside: avoid; margin-bottom: 12px; }
+
+.setSec h3 {
+    margin: 0 0 8px 2px;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    opacity: 0.78;
+}
+
+.setGrid { display: grid; grid-auto-rows: 56px; gap: 8px; }
+
 #settingsRows li {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 6px 28px;
-    margin-bottom: 2px;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    padding: 6px 22px;
     border-radius: 14px;
-    font-size: 25px;
+    background: rgba(127, 127, 127, 0.14);
+}
+
+#settingsRows li .label {
+    font-size: 17px;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    opacity: 0.6;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 #settingsRows li .value {
-    max-width: 600px;
+    max-width: none;
+    font-size: 24px;
+    line-height: 30px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -1419,10 +1449,13 @@
 #settingsRows li .value.action:before,
 #settingsRows li .value.action:after { opacity: 0 !important; }
 
+/* the ring is the weather accent: it stays visible whatever colour the focus fill is */
 #settingsRows li.focused {
     background: var(--focus-bg);
     color: var(--focus-fg);
+    box-shadow: 0 0 0 3px var(--wx), 0 12px 30px rgba(0, 0, 0, 0.3);
 }
+#settingsRows li.focused .label { opacity: 0.75; }
 
 #settingsRows li.focused .value { opacity: 1; }
 #settingsRows li.focused .value:before,
