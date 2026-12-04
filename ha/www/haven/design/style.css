@@ -1413,7 +1413,13 @@
     opacity: 0.78;
 }
 
-.setGrid { display: grid; grid-auto-rows: 56px; gap: 8px; }
+/* plain blocks with margins rather than CSS Grid: the TV's Chromium 56 has no grid, so the gaps
+   and the card height would be lost there */
+.setGrid li {
+    box-sizing: border-box;
+    height: 56px;
+}
+.setGrid li + li { margin-top: 8px; }
 
 #settingsRows li {
     display: flex;
@@ -1449,11 +1455,12 @@
 #settingsRows li .value.action:before,
 #settingsRows li .value.action:after { opacity: 0 !important; }
 
-/* the ring is the weather accent: it stays visible whatever colour the focus fill is */
+/* the ring is drawn like the selected tab's: a gap in the panel's colour, then the focus colour, so it
+   stays visible against the filled card in either theme */
 #settingsRows li.focused {
     background: var(--focus-bg);
     color: var(--focus-fg);
-    box-shadow: 0 0 0 3px var(--wx), 0 12px 30px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 0 0 3px var(--panel-bg), 0 0 0 6px var(--focus-bg), 0 12px 30px rgba(0, 0, 0, 0.3);
 }
 #settingsRows li.focused .label { opacity: 0.75; }
 
