@@ -47,6 +47,147 @@
 
     var MAX_SENSORS = 30, MAX_BUTTONS = 48, MAX_CAMERAS = 9;
 
+    // ------------------------------------------------------------------ themes
+    //
+    // A theme is the dark/light palette in style.css (its --var block) plus the variables it
+    // overrides here. Settings > Theme picks one; 'auto' is Default by night, Light by day.
+    // To make a theme: copy an entry, change the id and label, list only the variables it changes.
+    // dark: true keeps the white-on-dark icon colours in style.css, false is a light palette.
+    var THEMES = [
+        { id: 'dark', label: 'Default', dark: true, vars: {} },
+        { id: 'light', label: 'Light', dark: false, vars: {} },
+        { id: 'slate', label: 'Slate', dark: true, vars: {
+            '--fg': '#eaf0f4', '--fg-dim': 'rgba(234, 240, 244, 0.62)',
+            '--card-bg': 'rgba(30, 38, 44, 0.6)', '--card-border': 'rgba(255, 255, 255, 0.13)',
+            '--tile-bg': 'rgba(255, 255, 255, 0.13)', '--tile-border': 'rgba(255, 255, 255, 0.2)',
+            '--focus-bg': '#eaf0f4', '--focus-fg': '#0f171c',
+            '--panel-bg': '#141b20', '--panel-fg': '#eaf0f4', '--panel-dim': 'rgba(234, 240, 244, 0.55)',
+            '--panel-soft': 'rgba(255, 255, 255, 0.06)', '--panel-hover': 'rgba(255, 255, 255, 0.12)',
+            '--panel-border': 'rgba(255, 255, 255, 0.1)',
+            '--toast-bg': 'rgba(18, 24, 29, 0.94)', '--toast-fg': '#eaf0f4',
+            '--chip-bg': 'rgba(30, 38, 44, 0.6)', '--chip-fg': '#eaf0f4',
+            '--chip-on-bg': '#8fe3d0', '--chip-on-fg': '#052621',
+            '--veil': 'rgba(6, 12, 14, 0.6)', '--icon-bg': 'rgba(255, 255, 255, 0.12)',
+            '--ok': '#8fe3b0', '--music': '#8fe3d0',
+            '--wx': '#7fcfe0', '--wx-focus': '#2b7f96', '--bar': '#8fe3d0'
+        } },
+        // Night City: the palette of the MIT "Blade Runner" Obsidian theme by DuckTapeKiller.
+        { id: 'nightcity', label: 'Night City', dark: true, vars: {
+            '--r': '0',                        // machined, straight corners
+            '--font': '"Haven Tomorrow", "SamsungOne", sans-serif',
+            '--fg': '#eef4fb', '--fg-dim': 'rgba(200, 211, 226, 0.7)',
+            '--card-bg': 'rgba(11, 15, 24, 0.62)', '--card-border': 'rgba(94, 220, 240, 0.18)',
+            '--tile-bg': 'rgba(21, 28, 40, 0.62)', '--tile-border': 'rgba(94, 220, 240, 0.22)',
+            '--focus-bg': '#22e0f5', '--focus-fg': '#04060b',
+            '--panel-bg': '#0b0f18', '--panel-fg': '#c8d3e2', '--panel-dim': '#94a1b5',
+            '--panel-soft': 'rgba(21, 28, 40, 0.7)', '--panel-hover': '#151c28', '--panel-border': '#1e2735',
+            '--toast-bg': 'rgba(11, 15, 24, 0.95)', '--toast-fg': '#eef4fb',
+            '--chip-bg': 'rgba(11, 15, 24, 0.62)', '--chip-fg': '#c8d3e2',
+            '--chip-on-bg': '#22e0f5', '--chip-on-fg': '#04060b',
+            '--overlay': 'rgba(2, 4, 8, 0.72)', '--veil': 'rgba(4, 6, 11, 0.6)',
+            '--icon-bg': 'rgba(200, 234, 245, 0.12)',
+            '--ok': '#6ef7a0', '--music': '#ffb13d',
+            '--wx': '#22e0f5', '--wx-focus': '#0a7183', '--bar': '#ff4fa3'
+        } },
+        // Comic Book: the printed page — cream stock, ink outlines, primary colours and
+        // halftone screens. style.css draws the heavy lines and hard shadows under #stage.cb.
+        { id: 'comic', label: 'Comic Book', dark: false, chrome: 'cb', vars: {
+            '--r': '0',
+            '--fg': '#101014', '--fg-dim': 'rgba(16, 16, 20, 0.66)',
+            // the paper fades are kept light so they veil neither the wallpaper nor the dock
+            // labels; a crisp paper halo on the text does the legibility work instead
+            '--shade-top': 'rgba(255, 248, 230, 0.46)', '--shade-bottom': 'rgba(255, 248, 230, 0.52)',
+            '--text-shadow': '0 2px 0 rgba(255, 248, 230, 0.9), 0 0 10px rgba(255, 248, 230, 0.85)',
+            '--card-bg': 'rgba(255, 248, 230, 0.93)', '--card-border': '#101014',
+            '--tile-bg': 'rgba(255, 248, 230, 0.94)', '--tile-border': '#101014', '--tile-fg': '#101014',
+            '--focus-bg': '#ffd400', '--focus-fg': '#101014',
+            '--panel-bg': '#fff8e6', '--panel-fg': '#101014', '--panel-dim': '#6b6470',
+            '--panel-soft': '#f3e7c6', '--panel-hover': '#ffe9a8', '--panel-border': '#101014',
+            '--toast-bg': '#e23636', '--toast-fg': '#ffffff',
+            '--chip-bg': 'rgba(255, 248, 230, 0.93)', '--chip-fg': '#101014',
+            '--chip-on-bg': '#1450a3', '--chip-on-fg': '#ffffff',
+            '--overlay': 'rgba(10, 10, 16, 0.6)', '--veil': 'rgba(255, 248, 230, 0.6)',
+            '--icon-bg': '#f3e7c6',
+            '--ok': '#1a7f37', '--music': '#e23636',
+            '--wx': '#1450a3', '--wx-focus': '#e23636', '--bar': '#e23636'
+        } },
+        // Woodtype: the palette of the MIT "Woodtype" Obsidian theme by abdallahaladl.
+        // Cream paper turned ink-dark for a TV: heavy white lines, hard offset shadows
+        // (style.css draws those under #stage.wt), squared corners and DM Sans.
+        { id: 'woodtype', label: 'Woodtype', dark: true, chrome: 'wt', vars: {
+            '--r': '0',
+            '--font': '"Haven Woodtype", "SamsungOne", sans-serif',
+            '--fg': '#ffffff', '--fg-dim': 'rgba(255, 255, 255, 0.66)',
+            '--text-shadow': '2px 2px 0 rgba(0, 0, 0, 0.6)',
+            '--card-bg': 'rgba(17, 17, 17, 0.82)', '--card-border': '#ffffff',
+            '--tile-bg': 'rgba(26, 26, 26, 0.85)', '--tile-border': '#ffffff', '--tile-fg': '#ffffff',
+            '--focus-bg': '#5294ff', '--focus-fg': '#000000',
+            '--panel-bg': '#111111', '--panel-fg': '#ffffff', '--panel-dim': '#b9b9b9',
+            '--panel-soft': '#232323', '--panel-hover': '#2f2f2f', '--panel-border': '#ffffff',
+            '--toast-bg': '#facc00', '--toast-fg': '#000000',
+            '--chip-bg': 'rgba(26, 26, 26, 0.85)', '--chip-fg': '#e8e8e8',
+            '--chip-on-bg': '#facc00', '--chip-on-fg': '#000000',
+            '--overlay': 'rgba(0, 0, 0, 0.74)', '--veil': 'rgba(0, 0, 0, 0.55)',
+            '--icon-bg': '#232323',
+            '--ok': '#05e17a', '--music': '#ff4d50',
+            '--wx': '#facc00', '--wx-focus': '#7a5c00', '--bar': '#facc00'
+        } },
+        // Switch: the Horizon OS home screen — grey system background, white tiles with
+        // hairline edges and soft shadows, cyan focus. style.css draws those under #stage.sw.
+        { id: 'switch', label: 'Switch', dark: false, chrome: 'sw', vars: {
+            '--r': '0.42',
+            '--fg': '#2b2b2b', '--fg-dim': 'rgba(43, 43, 43, 0.66)',
+            '--shade-top': 'rgba(238, 238, 238, 0.82)', '--shade-bottom': 'rgba(238, 238, 238, 0.86)',
+            '--text-shadow': '0 1px 3px rgba(255, 255, 255, 0.9)',
+            '--card-bg': 'rgba(255, 255, 255, 0.95)', '--card-border': '#dcdcdc',
+            '--tile-bg': 'rgba(255, 255, 255, 0.96)', '--tile-border': '#dcdcdc', '--tile-fg': '#2b2b2b',
+            '--focus-bg': '#ffffff', '--focus-fg': '#2b2b2b',
+            '--panel-bg': '#fafafa', '--panel-fg': '#2b2b2b', '--panel-dim': '#6f6f6f',
+            '--panel-soft': '#efefef', '--panel-hover': '#e3e3e3', '--panel-border': '#dcdcdc',
+            '--toast-bg': '#2b2b2b', '--toast-fg': '#ffffff',
+            '--chip-bg': 'rgba(255, 255, 255, 0.95)', '--chip-fg': '#2b2b2b',
+            '--chip-on-bg': '#0ab9e6', '--chip-on-fg': '#ffffff',
+            '--overlay': 'rgba(90, 90, 90, 0.5)', '--veil': 'rgba(235, 235, 235, 0.6)',
+            '--icon-bg': '#efefef',
+            '--ok': '#12b36b', '--music': '#e60012',
+            '--wx': '#0ab9e6', '--wx-focus': '#067a97', '--bar': '#e60012'
+        } },
+        // Geocities 98: the MIT Obsidian theme by b1rdmania — midnight starfield navy, neon
+        // magenta frames, cyan and yellow text, Comic Neue. style.css draws the glow under #stage.gc.
+        { id: 'geocities', label: 'Geocities 98', dark: true, chrome: 'gc', vars: {
+            '--r': '0',
+            '--font': '"Haven Geocities", "SamsungOne", cursive',
+            '--fg': '#eafcff', '--fg-dim': 'rgba(234, 252, 255, 0.8)',
+            '--shade-top': 'rgba(0, 0, 34, 0.62)', '--shade-bottom': 'rgba(0, 0, 34, 0.7)',
+            '--text-shadow': '0 0 4px rgba(0, 0, 34, 0.95), 0 0 10px rgba(0, 0, 34, 0.8)',
+            '--card-bg': 'rgba(0, 0, 58, 0.9)', '--card-border': '#ff00ff',
+            '--tile-bg': 'rgba(0, 0, 58, 0.9)', '--tile-border': '#ff00ff', '--tile-fg': '#ffff33',
+            '--focus-bg': '#ffff00', '--focus-fg': '#000022',
+            '--panel-bg': '#00003a', '--panel-fg': '#eafcff', '--panel-dim': '#66ccff',
+            '--panel-soft': '#10004a', '--panel-hover': '#3a0080', '--panel-border': '#ff00ff',
+            '--toast-bg': '#ff00ff', '--toast-fg': '#000022',
+            '--chip-bg': 'rgba(0, 0, 58, 0.9)', '--chip-fg': '#00ffff',
+            '--chip-on-bg': '#ff00ff', '--chip-on-fg': '#15002e',
+            '--overlay': 'rgba(0, 0, 34, 0.82)', '--veil': 'rgba(0, 0, 34, 0.6)',
+            '--icon-bg': '#10004a',
+            '--ok': '#00ff66', '--music': '#ff3366',
+            '--wx': '#00ffff', '--wx-focus': '#ffff33', '--bar': '#ff00ff'
+        } }
+    ];
+
+    // Every theme above, plus the sun-driven automatic one, for the Theme setting.
+    function themeOptions() {
+        var out = [];
+        each(THEMES, function (t) { out.push([t.id, t.label]); });
+        out.push(['auto', 'Auto (Default by night, Light by day)']);
+        return out;
+    }
+
+    function themeById(id) {
+        for (var i = 0; i < THEMES.length; i++) { if (THEMES[i].id === id) { return THEMES[i]; } }
+        return THEMES[0];                    // a theme that left the list falls back to the default
+    }
+
     // ------------------------------------------------------------------ settings
 
     var SETTINGS_DEF = [
@@ -59,7 +200,7 @@
         { key: 'season', label: 'Seasonal effects', options: [] },     // filled in by fxOptions()
         { sec: 'Clock and weather', key: 'clock24', label: 'Clock', options: [[true, '24-hour'], [false, '12-hour']] },
         { key: 'wxStyle', label: 'Weather style', options: [['a', 'Today and week'], ['b', 'Next 24 hours and week']] },
-        { sec: 'Look', key: 'theme', label: 'Theme', options: [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Auto (light by day)']] },
+        { sec: 'Look', key: 'theme', label: 'Theme', options: [] },     // filled in by themeOptions()
         { key: 'icons', label: 'Tile icons', options: [['simple', 'Simple'], ['original', 'App icons']] },
         { sec: 'Screens and dock', key: '_screens', label: 'Screens', action: 'screens' },
         { key: '_apps', label: 'Apps in the dock', action: 'apps' },
@@ -197,20 +338,31 @@
 
     // ------------------------------------------------------------------ theme
 
-    function applyTheme() {
-        var dark = cfg.theme === 'dark';
-        if (cfg.theme === 'auto') {
-            var sun = ha.states['sun.sun'];
-            if (sun && (sun.state === 'below_horizon' || sun.state === 'above_horizon')) {
-                dark = sun.state === 'below_horizon';
-            } else {
-                var h = new Date().getHours();
-                dark = h < 7 || h >= 19;
-            }
+    function themeNow() {
+        if (cfg.theme !== 'auto') { return themeById(cfg.theme); }
+        var sun = ha.states['sun.sun'], dark;
+        if (sun && (sun.state === 'below_horizon' || sun.state === 'above_horizon')) {
+            dark = sun.state === 'below_horizon';
+        } else {
+            var h = new Date().getHours();
+            dark = h < 7 || h >= 19;
         }
-        var stage = $('stage');
-        var want = 'theme-' + (dark ? 'dark' : 'light') + (/avplay-on/.test(stage.className) ? ' avplay-on' : '');
+        return themeById(dark ? 'dark' : 'light');
+    }
+
+    var appliedTheme = '', appliedVars = [];
+    function applyTheme() {
+        var t = themeNow(), stage = $('stage'), k;
+        var want = 'theme-' + (t.dark ? 'dark' : 'light') + (t.chrome ? ' ' + t.chrome : '') +
+                   (/avplay-on/.test(stage.className) ? ' avplay-on' : '');
         if (stage.className !== want) { stage.className = want; }
+        if (appliedTheme === t.id) { return; }        // set the palette only when the theme changes
+        appliedTheme = t.id;
+        each(appliedVars, function (n) { stage.style.removeProperty(n); });
+        appliedVars = [];
+        for (k in t.vars) {
+            if (t.vars.hasOwnProperty(k)) { stage.style.setProperty(k, t.vars[k]); appliedVars.push(k); }
+        }
     }
 
     // ------------------------------------------------------------------ clock
@@ -1074,6 +1226,7 @@
     var FX_STOPS = 24;
 
     each(SETTINGS_DEF, function (def) { if (def.key === 'season') { def.options = fxOptions(); } });
+    each(SETTINGS_DEF, function (def) { if (def.key === 'theme') { def.options = themeOptions(); } });
     if (cfg.season === 'on') { cfg.season = 'p:snow'; save('season'); }   // the first test build's "Snow"
 
     var fx = { sig: '', on: false, name: null, why: '', count: 0, plan: null, fps: null, kf: 0, bdayToast: '' };
