@@ -1886,13 +1886,29 @@
     }
 
     function pick(list) { return list[Math.floor(Math.random() * list.length)]; }
+    function randInt(n) { return 1 + Math.floor(Math.random() * n); }     // 1 .. n
 
-    // One request fills the list for a while (up to 40 photos), so the TV asks rarely.
-    function onlineFetch(done) {
+    function shuffle(list) {
+        for (var i = list.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1)), t = list[i];
+            list[i] = list[j];
+            list[j] = t;
+        }
+        return list;
+    }
+
+    // One request fills the list for a while (up to 40 photos), so the TV asks rarely. Pexels
+    // answers a search in a fixed order, so Haven starts on a random page (1 to 10 until it knows
+    // how many pages there are, then any of the first 50) and shuffles what comes back: a restart
+    // doesn't replay the same photos. A random page past the end comes back empty but says how many
+    // pages exist, and is asked again once, on a page that does.
+    var PEXELS_PAGES = 50;
+
+    function onlineFetch(done, retry) {
         var key = pexelsKey(), topic = online.topic, url, headers = {};
-        var query = topic === 'curated' ? '' : pick(ONLINE_TOPICS[topic] || ONLINE_TOPICS.nature);
+        var query = retry ? retry.query : topic === 'curated' ? '' : pick(ONLINE_TOPICS[topic] || ONLINE_TOPICS.nature);
         var pageKey = (key ? 'p|' : 'w|') + (query || 'curated'), known = online.pages[pageKey] || 0;
-        var page = known > 1 ? 1 + Math.floor(Math.random() * Math.min(known, 25)) : 1;
+        var page = retry ? retry.page : known ? randInt(Math.min(known, PEXELS_PAGES)) : randInt(10);
         online.provider = key ? 'Pexels' : 'Wikimedia Commons';
         online.keyUsed = key;
         online.query = query || 'editors\' picks';
@@ -1911,8 +1927,12 @@
         onlineGet(url, headers, function (data) {
             online.loading = false;
             if (topic !== online.topic) { done(); return; }      // the topic moved on while asking
-            if (key && data && data.total_results) { online.pages[pageKey] = Math.ceil(data.total_results / 40); }
-            var list = key ? fromPexels(data) : fromCommons(data);
+            if (key && data && data.total_results !== undefined) { online.pages[pageKey] = Math.max(1, Math.ceil(data.total_results / 40)); }
+            if (key && !retry && page > 1 && data && !(data.photos && data.photos.length) && data.total_results > 0) {
+                onlineFetch(done, { query: query, page: randInt(Math.min(online.pages[pageKey], PEXELS_PAGES)) });
+                return;
+            }
+            var list = shuffle(key ? fromPexels(data) : fromCommons(data));
             online.lastError = list.length ? '' : 'no usable photos for "' + online.query + '"';
             online.queue = list;
             online.emptyPause = !list.length;
