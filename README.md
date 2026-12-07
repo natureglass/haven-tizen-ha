@@ -92,6 +92,9 @@ the home screen.
   OK opens the live stream through Home Assistant's HLS.
 - **Clock and wallpapers:** six built-in nature scenes plus your own photos from Home
   Assistant, resized for the TV automatically.
+- **Online photos (optional):** like the screensaver on an Android TV or Shield, Haven can
+  show a new photo from the internet at each wallpaper change. See
+  [Online photos](#online-photos).
 - **Library (Jellyfin):** sign in to your Jellyfin server from Settings with Quick Connect
   or a password and a fifth page appears with your films and series: Continue watching,
   Recently added, and everything in a poster grid you can sort, filter with the All / Movies
@@ -643,7 +646,53 @@ page appears in the toolbar. Nothing else needs installing.
   Tags are read from the start of the file only (a Range request), never the whole folder.
   While music plays, a design update from Home Assistant waits until it stops.
 
-**Other settings:** wallpaper interval, wallpaper source (built-in, Home Assistant or both),
+### Online photos
+
+**Settings > Wallpapers** has three online choices next to the built-in and Home Assistant
+pictures, which stay as they are:
+
+- **Online: seasons and effects:** the photos follow whatever **Seasonal effects** shows:
+  snowy villages around Christmas, misty woods in a fog, blossoms in spring, the night sky
+  after dark, a sunset at golden hour. With nothing on, they follow the time of year.
+  Previewing an effect in Settings brings its photos too. Holidays and seasons come from the
+  date; matching the weather (rain, fog, snow) needs Home Assistant's weather.
+- **Online: nature:** landscapes, mountains, forests, lakes and coasts.
+- **Online: editors' picks:** Pexels' hand-picked feed, or Wikimedia Commons' featured
+  pictures without a key.
+
+Where they come from, under **Settings > Online photos**:
+
+- **Pexels**, with a free key from [pexels.com/api](https://www.pexels.com/api/). Either type
+  it once with the remote, or keep it in Home Assistant so you can paste it from a computer:
+  - With the package from step 3, the helper **Haven Pexels key** is already there. Otherwise
+    create one: **Settings > Devices & services > Helpers > Create helper > Text**, name
+    `Haven Pexels key` (the entity must be `input_text.haven_pexels_key`), maximum length
+    100, display mode **Password**.
+  - Paste the key into it. Haven picks it up the next time it connects to Home Assistant,
+    and follows any later change straight away. Settings shows *Pexels (key from Home
+    Assistant)*.
+  - A key typed on the TV wins over the one in Home Assistant. Clear it on the TV to use the
+    Home Assistant one again.
+- **Wikimedia Commons** featured pictures when no key is set. No sign-up needed.
+
+How it behaves:
+
+- The TV asks the service for a list of up to 40 photos (links and credits only) and keeps
+  it in memory. At each wallpaper change it downloads one photo at screen size. It crossfades
+  in only once it has fully arrived, so a slow connection never shows half a picture.
+- Nothing is saved on the TV. The list lives in memory, and the photo that fades out is
+  dropped. Like any browser, the TV keeps its own short-lived download cache, which clears
+  itself.
+- One request lasts 40 photos, so at one photo a minute that is about 40 requests a day.
+  Pexels allows 200 an hour.
+- Each photo is credited at the bottom left, for example *Photo: Ana Silva / Pexels*. The
+  credit shows even when **Wallpaper names** is off, because both services ask for it.
+- Photos mostly about a person, and portrait-shaped ones, are skipped.
+- No internet, a refused key, or a used-up hour: Haven shows its own pictures and tries again
+  a few minutes later. The Yellow status page says why.
+- Home Assistant is not needed for any of this.
+
+**Other settings:** wallpaper interval, wallpaper source (built-in, Home Assistant, both or online),
 slow motion (off by default, it costs GPU), weather style, theme, 12 or 24-hour clock, app icons,
 wallpaper names, and the Home Assistant address.
 
@@ -740,6 +789,10 @@ reinstalling, so it becomes the new fallback.
 - Everything in `/config/www` can be fetched without logging in by anyone who can reach
   your HA, including from the internet if HA is exposed. Only the resized wallpapers and
   the design are there, never the token.
+- A Pexels key typed in Settings stays on that TV only. One kept in Home Assistant's helper
+  is read over the TV's logged-in connection and only held in memory on the TV. Neither is
+  in the repo or under `/config/www`. Like any helper, its value is in Home Assistant's
+  history.
 
 ## Try it on a computer
 

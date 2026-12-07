@@ -5,6 +5,9 @@
 #      homeassistant:
 #        packages: !include_dir_named packages
 # 3. Restart Home Assistant (also needed the first time /config/www exists).
+#
+# Online photos from Pexels: paste your Pexels key into the "Haven Pexels key" helper below
+# (Settings > Devices & services > Helpers) instead of typing it on the TV with the remote.
 
 shell_command:
   haven_wallpapers: "python3 /config/haven/haven_wallpapers.py /media/Pictures /config/www/haven/wallpapers"
@@ -28,3 +31,10 @@ automation:
         minutes: "/15"
     actions:
       - action: shell_command.haven_wallpapers
+
+input_text:
+  haven_pexels_key:
+    name: "Haven Pexels key"
+    icon: mdi:key-variant
+    mode: password
+    max: 100

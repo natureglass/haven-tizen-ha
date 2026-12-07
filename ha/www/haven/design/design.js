@@ -194,7 +194,8 @@
         { sec: 'Wallpaper', key: 'interval', label: 'Change wallpaper',
           options: [[30, 'Every 30 seconds'], [60, 'Every minute'], [300, 'Every 5 minutes'], [1800, 'Every 30 minutes'], [0, 'Never']] },
         { key: 'source', label: 'Wallpapers',
-          options: [['both', 'Built-in + Home Assistant'], ['ha', 'Home Assistant'], ['builtin', 'Built-in']] },
+          options: [['both', 'Built-in + Home Assistant'], ['ha', 'Home Assistant'], ['builtin', 'Built-in'],
+                    ['online-season', 'Online: seasons and effects'], ['online-nature', 'Online: nature'], ['online-curated', 'Online: editors\' picks']] },
         { key: 'motion', label: 'Slow wallpaper motion', options: [[false, 'Off (fastest)'], [true, 'On']] },
         { key: 'captions', label: 'Wallpaper names', options: [[true, 'Show'], [false, 'Hide']] },
         { key: 'season', label: 'Seasonal effects', options: [] },     // filled in by fxOptions()
@@ -209,6 +210,7 @@
         { sec: 'Services', key: '_jellyfin', label: 'Jellyfin', action: 'jellyfin' },
         { key: 'musDir', label: 'Music folder', options: [] },            // filled in by musDirOptions()
         { key: '_address', label: 'Home Assistant address', action: 'address' },
+        { key: '_pexels', label: 'Online photos', action: 'pexels' },
         { sec: 'System', key: '_update', label: 'Check for design update', action: 'update' },
         { key: '_diag', label: 'Installed apps and status', action: 'diag' }
     ];
@@ -323,8 +325,8 @@
                 '<h2>Apps in the dock</h2><p id="appsCount" class="hint left"></p><ul id="appsList" class="picklist"></ul>' +
                 '<p id="appsHint" class="hint"></p></div></section>' +
             '<section id="editor" class="overlay" hidden><div class="panel">' +
-                '<h2>Home Assistant address</h2>' +
-                '<p class="hint left">The IP is enough, for example 192.168.1.10. Haven adds :8123/local/haven/ itself.</p>' +
+                '<h2 id="editTitle">Home Assistant address</h2>' +
+                '<p class="hint left" id="editHint">The IP is enough, for example 192.168.1.10. Haven adds :8123/local/haven/ itself.</p>' +
                 '<input id="addr" type="text" autocomplete="off" spellcheck="false">' +
                 '<p class="hint">OK or Done to save &middot; Back to cancel</p></div></section>' +
             '<section id="jf" class="overlay" hidden><div class="panel jfpanel" id="jfPanel"></div></section>' +
@@ -1614,6 +1616,7 @@
     var wallPos = Math.floor(Math.random() * 1000);
     var wallFront = 0, wallTimer = null, haListAt = 0;
 
+    // Built-in and Home Assistant pictures. With online photos they are the fallback, both kinds.
     function playlist() {
         var list = [], now = Date.now(), usable = [];
         if (cfg.source !== 'ha') { list = list.concat(builtinWalls); }
@@ -1644,30 +1647,293 @@
             var wasEmpty = !haWalls.length;
             haWalls = list;
             if (wasEmpty && list.length && cfg.source === 'ha') { nextWall(); }
+            if (wasEmpty && list.length && onlineOn() && !online.shown) { nextLocalWall(); }
         }, function () { /* keep the last list; broken images fall back to built-in */ });
     }
 
+    var wallOnline = [false, false];   // per layer: does it hold an online photo?
+    var wallSeq = 0;
+
+    // The picture is downloaded first and only crossfades in once it has fully arrived. An online
+    // photo that fades out is then dropped from its layer, so only the one on screen is kept.
     function showWall(w, attemptsLeft) {
         var layers = [$('wallA'), $('wallB')];
-        var next = layers[1 - wallFront], prev = layers[wallFront];
-        var img = new Image();
+        var img = new Image(), seq = ++wallSeq;
         img.onload = function () {
+            if (seq !== wallSeq) { return; }            // a newer picture was asked for meanwhile
+            var n = 1 - wallFront, next = layers[n], prev = layers[wallFront], p = wallFront;
             next.style.backgroundImage = 'url("' + w.src + '")';
             next.className = 'wall';
             void next.offsetWidth; // restart the drift animation
             next.className = 'wall on' + (cfg.motion ? ' drift' : '');
             prev.className = 'wall' + (cfg.motion ? ' drift' : '');
-            wallFront = 1 - wallFront;
-            $('caption').textContent = cfg.captions ? w.caption : '';
+            wallOnline[n] = !!w.online;
+            wallFront = n;
+            if (wallOnline[p]) {
+                setTimeout(function () {
+                    if (wallFront !== p) { prev.style.backgroundImage = 'none'; wallOnline[p] = false; }
+                }, 2000);                               // after the 1.6 s crossfade
+            }
+            $('caption').textContent = w.online ? w.caption : cfg.captions ? w.caption : '';   // online: the credit always shows
+            if (w.online) { online.shown++; online.lastShown = w.credit; }
+            img.onload = img.onerror = null;
         };
         img.onerror = function () {
+            if (seq !== wallSeq) { return; }
+            img.onload = img.onerror = null;
+            if (w.online) { onlineNext(attemptsLeft > 0 ? attemptsLeft - 1 : -1); return; }
             brokenUntil[w.src] = Date.now() + 10 * 60000;
-            if (attemptsLeft > 0) { nextWall(attemptsLeft - 1); }
+            if (attemptsLeft > 0) { nextLocalWall(attemptsLeft - 1); }
         };
         img.src = w.src;
     }
 
+    // ------------------------------------------------------------------ online photos
+    //
+    // Pexels when a key is set (Settings > Online photos), Wikimedia Commons featured pictures
+    // without one. The TV asks for a list of photos (links and credits only, kept in memory), then
+    // downloads one photo per wallpaper change at screen size. Nothing is stored: the list lives in
+    // memory and the photo that fades out is dropped. With "seasons and effects" the photos follow
+    // whatever Seasonal effects would show now (or a preview of one), else the time of year.
+
+    var ONLINE_TOPICS = {
+        snow: ['snowy landscape', 'snow forest', 'snowy mountains'],
+        christmas: ['snowy village', 'christmas lights snow', 'winter cabin snow'],
+        sleet: ['winter rain', 'icy landscape'],
+        rain: ['rainy landscape', 'rain forest mist'],
+        pouring: ['heavy rain', 'rain storm'],
+        storm: ['thunderstorm', 'lightning storm', 'storm clouds'],
+        fog: ['foggy forest', 'misty mountains', 'fog lake'],
+        stars: ['starry night sky', 'milky way', 'night sky mountains'],
+        golden: ['sunset landscape', 'golden hour landscape'],
+        autumn: ['autumn forest', 'autumn leaves', 'fall landscape'],
+        thanksgiving: ['autumn harvest', 'autumn countryside'],
+        halloween: ['misty autumn forest', 'pumpkins', 'foggy woods night'],
+        valentine: ['red roses', 'pink flowers'],
+        stpatrick: ['green hills', 'ireland landscape'],
+        spring: ['cherry blossom', 'spring flowers meadow', 'blooming trees'],
+        newyear: ['fireworks', 'city lights night'],
+        july4: ['fireworks'],
+        birthday: ['colorful balloons', 'confetti'],
+        winter: ['winter landscape', 'frozen lake', 'snowy mountains'],
+        summer: ['summer landscape', 'beach', 'mountain lake summer'],
+        night: ['night sky landscape', 'city at night', 'moonlight'],
+        nature: ['landscape', 'mountains', 'forest', 'lake', 'coast', 'waterfall', 'valley', 'desert']
+    };
+    // Photos that are mostly about a person: skipped, this is scenery
+    var ONLINE_PEOPLE = /\b(man|men|woman|women|person|people|girl|boy|child|children|kid|kids|couple|selfie|portrait|face|model|bride|groom|family)\b/i;
+    var online = { queue: [], topic: '', query: '', provider: '', loading: false, pausedUntil: 0, emptyPause: false, keyUsed: '',
+        lastError: '', pages: {}, seen: {}, seenCount: 0, shown: 0, lastShown: '', requests: 0 };
+
+    function onlineOn() { return cfg.source.indexOf('online') === 0; }
+
+    // The Pexels key: typed on the TV, or kept in Home Assistant as a Text helper (Settings >
+    // Helpers, entity input_text.haven_pexels_key) so nobody has to type it with the remote. The
+    // one from Home Assistant is read over the widgets' connection and only held in memory.
+    var HA_PEXELS = 'input_text.haven_pexels_key';
+    function haPexelsKey() {
+        var st = ha.states[HA_PEXELS], v = st && String(st.state || '').replace(/\s+/g, '');
+        return v && v !== 'unknown' && v !== 'unavailable' ? v : '';
+    }
+    function pexelsFrom() {
+        if (H.get('pexelsKey', '')) { return 'tv'; }
+        if (haPexelsKey()) { return 'ha'; }
+        return (window.HAVEN_SHELL_CONFIG || {}).pexelsKey ? 'shell' : '';
+    }
+    function pexelsKey() { return H.get('pexelsKey', '') || haPexelsKey() || (window.HAVEN_SHELL_CONFIG || {}).pexelsKey || ''; }
+
+    // Home Assistant's key arrived or changed: the next photo already comes from the right place.
+    function onlineKeyCheck() {
+        if (!onlineOn() || !online.requests || pexelsKey() === online.keyUsed) { return; }
+        onlineReset();
+        nextWall();
+    }
+
+    function onlineReset() {
+        online.queue = [];
+        online.topic = '';
+        online.pausedUntil = 0;
+        online.lastError = '';
+    }
+
+    function seasonOfYear(d) {
+        var m = d.getMonth() + 1;
+        return m === 12 || m <= 2 ? 'winter' : m <= 5 ? 'spring' : m <= 8 ? 'summer' : 'autumn';
+    }
+
+    function isNightNow() {
+        var sun = ha.states['sun.sun'];
+        if (sun && sun.state) { return sun.state === 'below_horizon'; }
+        var h = new Date().getHours();
+        return h >= 21 || h < 6;
+    }
+
+    // What the photos should show right now: an effect name, a season, night, or nature.
+    function onlineTopic() {
+        if (cfg.source === 'online-nature') { return 'nature'; }
+        if (cfg.source === 'online-curated') { return 'curated'; }
+        var plan = fxPlanNow();
+        if (plan.name && ONLINE_TOPICS[plan.name]) { return plan.name; }
+        if (plan.tint) { return 'golden'; }
+        return isNightNow() ? 'night' : seasonOfYear(new Date());
+    }
+
+    function onlineGet(url, headers, ok, bad) {
+        var x = new XMLHttpRequest(), done = false;
+        function end(fn, arg) { if (!done) { done = true; fn(arg); } }
+        try {
+            x.open('GET', url, true);
+            x.timeout = 10000;
+            for (var h in headers) { if (headers.hasOwnProperty(h)) { x.setRequestHeader(h, headers[h]); } }
+            x.onreadystatechange = function () {
+                if (x.readyState !== 4) { return; }
+                var data = null;
+                if (x.status >= 200 && x.status < 300) {
+                    try { data = JSON.parse(x.responseText); } catch (e) { end(bad, 'unreadable answer'); return; }
+                    end(ok, data);
+                } else { end(bad, x.status ? 'HTTP ' + x.status : 'no connection'); }
+            };
+            x.ontimeout = function () { end(bad, 'timed out'); };
+            x.send();
+        } catch (e) { end(bad, e.message); }
+    }
+
+    // Credits from Wikimedia arrive as HTML: reduced to text with string work only (nothing is
+    // parsed into the page, so no markup in them can ever run)
+    var ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+    function stripTags(html) {
+        return String(html || '').replace(/<[^>]*>/g, ' ')
+            .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, function (m, e) {
+                if (e.charAt(0) === '#') {
+                    var n = e.charAt(1).toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+                    return n > 31 && n < 65536 ? String.fromCharCode(n) : ' ';
+                }
+                return ENTITIES[e.toLowerCase()] || m;
+            })
+            .replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+    }
+
+    function shorten(t, n) { return t.length > n ? t.slice(0, n - 1) + '\u2026' : t; }
+
+    function onlineRemember(id) {
+        if (online.seenCount > 600) { online.seen = {}; online.seenCount = 0; }   // a long session starts over
+        online.seen[id] = 1;
+        online.seenCount++;
+    }
+
+    function fromPexels(data) {
+        var out = [];
+        each((data && data.photos) || [], function (p) {
+            var id = 'px' + p.id, src = p.src && p.src.original;
+            if (!src || online.seen[id] || ONLINE_PEOPLE.test(p.alt || '')) { return; }
+            if (p.width && p.height && p.width / p.height < 1.3) { return; }
+            var credit = 'Photo: ' + shorten(String(p.photographer || 'unknown'), 40) + ' / Pexels';
+            out.push({ id: id, online: true, credit: credit, caption: credit,
+                src: src + (src.indexOf('?') < 0 ? '?' : '&') + 'auto=compress&cs=tinysrgb&fit=crop&w=1920&h=1080' });
+        });
+        return out;
+    }
+
+    function fromCommons(data) {
+        var out = [], pages = (data && data.query && data.query.pages) || {};
+        for (var k in pages) {
+            if (!pages.hasOwnProperty(k)) { continue; }
+            var pg = pages[k], ii = pg.imageinfo && pg.imageinfo[0], id = 'wc' + k;
+            if (!ii || !ii.thumburl || online.seen[id]) { continue; }
+            var ratio = ii.width / ii.height;
+            if (!(ratio >= 1.3 && ratio <= 2.4) || ii.width < 1920) { continue; }
+            if (ONLINE_PEOPLE.test(pg.title || '')) { continue; }
+            var meta = ii.extmetadata || {};
+            var artist = shorten(stripTags(meta.Artist && meta.Artist.value) || 'unknown', 40);
+            var lic = stripTags(meta.LicenseShortName && meta.LicenseShortName.value);
+            var credit = 'Photo: ' + artist + (lic ? ', ' + lic : '') + ' / Wikimedia Commons';
+            out.push({ id: id, online: true, credit: credit, caption: credit, src: ii.thumburl });
+        }
+        return out;
+    }
+
+    function pick(list) { return list[Math.floor(Math.random() * list.length)]; }
+
+    // One request fills the list for a while (up to 40 photos), so the TV asks rarely.
+    function onlineFetch(done) {
+        var key = pexelsKey(), topic = online.topic, url, headers = {};
+        var query = topic === 'curated' ? '' : pick(ONLINE_TOPICS[topic] || ONLINE_TOPICS.nature);
+        var pageKey = (key ? 'p|' : 'w|') + (query || 'curated'), known = online.pages[pageKey] || 0;
+        var page = known > 1 ? 1 + Math.floor(Math.random() * Math.min(known, 25)) : 1;
+        online.provider = key ? 'Pexels' : 'Wikimedia Commons';
+        online.keyUsed = key;
+        online.query = query || 'editors\' picks';
+        if (key) {
+            headers.Authorization = key;
+            url = 'https://api.pexels.com/v1/' + (query ? 'search?orientation=landscape&size=large&query=' + encodeURIComponent(query) + '&' : 'curated?') +
+                'per_page=40&page=' + page;
+        } else {
+            url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6' +
+                '&gsrsearch=' + encodeURIComponent((query ? query + ' ' : '') + 'incategory:Featured_pictures_on_Wikimedia_Commons filetype:bitmap') +
+                '&gsrlimit=40&gsrsort=random&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=1920' +
+                '&iiextmetadatafilter=Artist%7CLicenseShortName';
+        }
+        online.loading = true;
+        online.requests++;
+        onlineGet(url, headers, function (data) {
+            online.loading = false;
+            if (topic !== online.topic) { done(); return; }      // the topic moved on while asking
+            if (key && data && data.total_results) { online.pages[pageKey] = Math.ceil(data.total_results / 40); }
+            var list = key ? fromPexels(data) : fromCommons(data);
+            online.lastError = list.length ? '' : 'no usable photos for "' + online.query + '"';
+            online.queue = list;
+            online.emptyPause = !list.length;
+            if (!list.length) { online.pausedUntil = Date.now() + 2 * 60000; }
+            done();
+        }, function (why) {
+            online.loading = false;
+            online.lastError = online.provider + ': ' + why;
+            online.emptyPause = false;
+            // a refused key or a used-up hour: wait longer before asking again
+            online.pausedUntil = Date.now() + (/HTTP (401|403|429)/.test(why) ? 30 : 5) * 60000;
+            done();
+        });
+    }
+
+    // The next online photo; while none can be had, the built-in and Home Assistant pictures.
+    function onlineNext(attemptsLeft) {
+        if (attemptsLeft === undefined) { attemptsLeft = 3; }
+        if (attemptsLeft < 0) { offlineNext(); return; }          // several photos in a row would not load
+        var topic = onlineTopic();
+        if (topic !== online.topic) {
+            online.topic = topic;
+            online.queue = [];
+            if (online.emptyPause) { online.pausedUntil = 0; }     // nothing new for the old topic says nothing about this one
+        }
+        if (online.queue.length) {
+            var w = online.queue.shift();
+            onlineRemember(w.id);
+            showWall(w, attemptsLeft);
+            return;
+        }
+        if (online.loading || Date.now() < online.pausedUntil) { offlineNext(); return; }
+        onlineFetch(function () {
+            if (online.queue.length) { onlineNext(attemptsLeft); } else { offlineNext(); }
+        });
+    }
+
+    // Keep what is on screen when it is already one of ours; start one if the screen is still empty.
+    function offlineNext() {
+        if (!online.shown || !wallOnline[wallFront]) { nextLocalWall(5); }
+    }
+
+    function onlineStatus() {
+        if (!onlineOn()) { return 'not in use'; }
+        return online.provider + ' · ' + online.topic + ' ("' + online.query + '") · ' + online.queue.length + ' waiting · ' +
+            online.shown + ' shown, ' + online.requests + ' requests' + (online.lastError ? ' · ' + online.lastError : '');
+    }
+
     function nextWall(attemptsLeft) {
+        if (onlineOn()) { onlineNext(attemptsLeft); return; }
+        nextLocalWall(attemptsLeft);
+    }
+
+    function nextLocalWall(attemptsLeft) {
         var list = playlist();
         if (!list.length) { return; }
         wallPos = (wallPos + 1) % list.length;
@@ -1909,6 +2175,7 @@
                 ha.all = result;
                 ha.live = {};
                 each(result, function (s) { ha.states[s.entity_id] = { state: s.state, attributes: s.attributes || {} }; ha.live[s.entity_id] = true; });
+                onlineKeyCheck();
             }
             step();
         });
@@ -2005,6 +2272,7 @@
         if (cfg.theme === 'auto' && ids.indexOf('sun.sun') < 0) { ids.push('sun.sun'); }
         // the Weather page and the effects follow the weather entity and the sun; effects also read calendars
         each([weatherEid(), 'sun.sun'].concat(cfg.season !== 'off' ? calendarEids() : []).concat(screenOn(P_EN) ? enSocEids() : []), function (e) { if (e && ids.indexOf(e) < 0) { ids.push(e); } });
+        if (onlineOn() && ha.states[HA_PEXELS]) { ids.push(HA_PEXELS); }      // a key changed in Home Assistant applies at once
         wxSubscribe();
         if (ha.subId) {
             haSend('unsubscribe_events', { subscription: ha.subId });
@@ -2042,6 +2310,7 @@
         if (cfg.season !== 'off') { updateFx(); }
         if (cfg.theme === 'auto') { applyTheme(); }
         if (en.data && page === P_EN) { renderEnergy(); }     // the battery's charge
+        onlineKeyCheck();
         saveCacheSoon();
     }
 
@@ -7052,6 +7321,10 @@
             return names.length ? names.join(', ') : 'Home';
         }
         if (def.action === 'address') { return shortBase(); }
+        if (def.action === 'pexels') {
+            var from = pexelsFrom();
+            return from === 'ha' ? 'Pexels (key from Home Assistant)' : from ? 'Pexels (key ends ' + pexelsKey().slice(-4) + ')' : 'Wikimedia Commons (no key)';
+        }
         if (def.action === 'update') { return updateText || 'Check now'; }
         if (def.action === 'diag') { return 'Open'; }
         if (def.key === 'senLoc') { return def.options[optionIndex(def)][1] + (screenShows(cfg.senLoc === 'controls' ? P_CTL : P_HOME) ? '' : ' (screen hidden)'); }
@@ -7111,7 +7384,7 @@
         cfg[def.key] = def.options[i][0];
         save(def.key);
         if (def.key === 'interval') { scheduleWalls(); }
-        if (def.key === 'source') { refreshHaWalls(); nextWall(); }
+        if (def.key === 'source') { onlineReset(); refreshHaWalls(); nextWall(); haSubscribe(); }
         if (def.key === 'motion' || def.key === 'captions') { wallPos = (wallPos + playlist().length - 1) % Math.max(1, playlist().length); nextWall(); }
         if (def.key === 'clock24') { tickClock(); renderWeather(!ha.connected); }
         if (def.key === 'wxStyle') { wxSubscribe(); renderWeather(!ha.connected); }
@@ -7138,7 +7411,8 @@
         if (action === 'widgets') { openPicker(); }
         else if (action === 'apps') { openApps(); }
         else if (action === 'screens') { openScreens(); }
-        else if (action === 'address') { openEditor(); }
+        else if (action === 'address') { openEditor('address'); }
+        else if (action === 'pexels') { openEditor('pexels'); }
         else if (action === 'diag') { openDiag(); }
         else if (action === 'jellyfin') { jfOpen(); }
         else if (action === 'update') {
@@ -7154,18 +7428,39 @@
 
     // ------------------------------------------------------------------ address editor
 
-    function openEditor() {
+    // The same panel edits the Home Assistant address and the Pexels key for online photos.
+    var editing = 'address';
+
+    function openEditor(what) {
+        editing = what || 'address';
         mode = 'editor';
         $('settings').hidden = true;
         $('editor').hidden = false;
         var input = $('addr');
-        input.value = H.base() || '';
+        if (editing === 'pexels') {
+            $('editTitle').textContent = 'Online photos';
+            $('editHint').textContent = 'With a free Pexels key (pexels.com/api) the online wallpapers come from Pexels. ' +
+                'Leave it empty to use Wikimedia Commons, which needs no key. Rather not type it? Paste it in Home Assistant ' +
+                'as a Text helper named Haven Pexels key (input_text.haven_pexels_key) and leave this empty.' +
+                (haPexelsKey() ? ' Home Assistant has one now.' : '');
+            input.value = H.get('pexelsKey', '') || '';
+        } else {
+            $('editTitle').textContent = 'Home Assistant address';
+            $('editHint').textContent = 'The IP is enough, for example 192.168.1.10. Haven adds :8123/local/haven/ itself.';
+            input.value = H.base() || '';
+        }
         setTimeout(function () { input.focus(); }, 50);
     }
 
     function closeEditor(saveIt) {
         var input = $('addr');
-        if (saveIt) {
+        if (saveIt && editing === 'pexels') {
+            var key = input.value.replace(/\s+/g, '');
+            H.set('pexelsKey', key);
+            onlineReset();
+            if (onlineOn()) { nextWall(); }
+            toast(key ? 'Online photos now come from Pexels' : 'Online photos now come from Wikimedia Commons', 4000);
+        } else if (saveIt) {
             var b = H.setBase(input.value);
             haWalls = [];
             refreshHaWalls();
@@ -7193,6 +7488,7 @@
             ['Last update check', st.lastCheck + ' · ' + st.lastResult],
             ['Home Assistant widgets', (ha.status || 'not started') + (ha.connected ? ' · ' + ha.all.length + ' entities' : '')],
             ['Home Assistant wallpapers', haWalls.length + (cfg.source === 'builtin' ? ' (not in use)' : '')],
+            ['Online photos', onlineStatus()],
             ['Seasonal effects', fxStatus()],
             ['Weather page', wxStatus()],
             ['Jellyfin', jfStatus()],
@@ -7357,8 +7653,9 @@
         tickClock();
         renderDock();
         // Built-in wallpaper first so the screen is never empty, Home Assistant ones join the rotation.
-        if (cfg.source === 'ha' && builtinWalls.length) {
+        if ((cfg.source === 'ha' || onlineOn()) && builtinWalls.length) {
             showWall(builtinWalls[wallPos % builtinWalls.length], 0);
+            if (onlineOn()) { setTimeout(function () { nextWall(); }, 1500); }
         } else {
             nextWall();
         }
