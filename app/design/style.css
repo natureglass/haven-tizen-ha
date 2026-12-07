@@ -787,7 +787,30 @@
     opacity: 0.85;
 }
 
-#caption {
+/* Screen saver (Settings > Screen saver): everything but the wallpapers, effects, clock and
+   the wallpaper caption fades out; any key brings it back. #saverCap repeats the caption on the
+   stage itself, because #caption belongs to Home and the saver can start on any screen. */
+html.saver #pages,
+html.saver #tabs,
+html.saver #haStatus,
+html.saver #musMini,
+html.saver #veil,
+html.saver #toast,
+html.saver #dots,
+html.saver .edge { animation: saverOut 1.2s ease forwards; }
+@keyframes saverOut {
+    from { opacity: 1; }
+    to   { opacity: 0; visibility: hidden; }
+}
+#saverCap { display: none; }
+html.saver #saverCap { display: block; animation: saverIn 1.2s ease; }
+@keyframes saverIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+#caption,
+#saverCap {
     position: absolute;
     left: 96px;
     bottom: 64px;

@@ -193,6 +193,8 @@
     var SETTINGS_DEF = [
         { sec: 'Wallpaper', key: 'interval', label: 'Change wallpaper',
           options: [[30, 'Every 30 seconds'], [60, 'Every minute'], [300, 'Every 5 minutes'], [1800, 'Every 30 minutes'], [0, 'Never']] },
+        { key: 'saver', label: 'Screen saver',
+          options: [[0, 'Off'], [5, 'After 5 minutes'], [10, 'After 10 minutes'], [15, 'After 15 minutes'], [30, 'After 30 minutes']] },
         { key: 'source', label: 'Wallpapers',
           options: [['both', 'Built-in + Home Assistant'], ['ha', 'Home Assistant'], ['builtin', 'Built-in'],
                     ['online-season', 'Online: seasons and effects'], ['online-nature', 'Online: nature'], ['online-curated', 'Online: editors\' picks']] },
@@ -217,7 +219,7 @@
 
     // widgets: entity IDs in display order; null = never chosen, so suggestions get picked.
     // dockApps: app IDs in dock order; null = never chosen, so YouTube and Internet are used.
-    var DEFAULTS = { interval: 60, source: 'both', motion: false, season: 'auto', wxStyle: 'a', jfConvert: 'audio', jfMaxRes: 'auto', jfLibrary: 'show', theme: 'dark', clock24: true,
+    var DEFAULTS = { interval: 60, saver: 0, source: 'both', motion: false, season: 'auto', wxStyle: 'a', jfConvert: 'audio', jfMaxRes: 'auto', jfLibrary: 'show', theme: 'dark', clock24: true,
         icons: 'simple', captions: true, focus: 0, widgets: null, dockApps: null, screens: null, screensOff: null,
         musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home' };
     var cfg = {};
@@ -285,6 +287,7 @@
                 '<section class="page" id="pageEnergy"><section id="enArea"></section></section>' +
             '</div>' +
             '<div id="tabs"></div>' +
+            '<div id="saverCap"></div>' +
             '<header id="clock"><div id="time">--:--</div><div id="date"></div></header>' +
             '<div id="haStatus"></div>' +
             '<div id="musMini" hidden><span class="eq"><i></i><i></i><i></i></span><span id="musMiniText"></span><b class="mb"><i id="musMiniFill"></i></b></div>' +
@@ -1652,6 +1655,7 @@
     }
 
     var wallOnline = [false, false];   // per layer: does it hold an online photo?
+    var wallShown = null;              // the picture on screen, for its caption
     var wallSeq = 0;
 
     // The picture is downloaded first and only crossfades in once it has fully arrived. An online
@@ -1674,7 +1678,8 @@
                     if (wallFront !== p) { prev.style.backgroundImage = 'none'; wallOnline[p] = false; }
                 }, 2000);                               // after the 1.6 s crossfade
             }
-            $('caption').textContent = w.online ? w.caption : cfg.captions ? w.caption : '';   // online: the credit always shows
+            wallShown = w;
+            $('caption').textContent = $('saverCap').textContent = cfg.captions ? w.caption : '';   // names, and the credits of online photos
             if (w.online) { online.shown++; online.lastShown = w.credit; }
             img.onload = img.onerror = null;
         };
@@ -1686,6 +1691,34 @@
             if (attemptsLeft > 0) { nextLocalWall(attemptsLeft - 1); }
         };
         img.src = w.src;
+    }
+
+    // ------------------------------------------------------------------ screen saver
+    //
+    // After the chosen idle time on a screen (no overlay, film or camera open) everything fades
+    // out but the wallpapers, the effects, the wallpaper caption and the clock. Any key brings the
+    // screen back and does nothing else, so OK can't launch an app by accident. Only while the
+    // wallpapers change: a still picture with a clock is not much of a saver.
+
+    var saver = { on: false, timer: null };
+
+    function saverArm() {
+        clearTimeout(saver.timer);
+        saver.timer = null;
+        if (!cfg.saver || !cfg.interval || document.hidden) { return; }
+        saver.timer = setTimeout(saverTry, cfg.saver * 60000);
+    }
+
+    function saverTry() {
+        saver.timer = null;
+        if (mode === 'dock' && !trk.open && !document.hidden && cfg.saver && cfg.interval) { saverShow(true); }
+        else { saverArm(); }                    // busy (Settings, a film, a camera): wait another round
+    }
+
+    function saverShow(on) {
+        saver.on = on;
+        var root = document.documentElement;
+        if (on) { root.classList.add('saver'); } else { root.classList.remove('saver'); }
     }
 
     // ------------------------------------------------------------------ online photos
@@ -7328,6 +7361,7 @@
         if (def.action === 'update') { return updateText || 'Check now'; }
         if (def.action === 'diag') { return 'Open'; }
         if (def.key === 'senLoc') { return def.options[optionIndex(def)][1] + (screenShows(cfg.senLoc === 'controls' ? P_CTL : P_HOME) ? '' : ' (screen hidden)'); }
+        if (def.key === 'saver' && !cfg.interval) { return cfg.saver ? def.options[optionIndex(def)][1] + ' (needs Change wallpaper)' : 'Off (needs Change wallpaper)'; }
         return def.options[optionIndex(def)][1];
     }
 
@@ -7379,13 +7413,16 @@
     function changeSetting(dir) {
         var def = SETTINGS_DEF[setRow];
         if (def.action) { return; }
+        if (def.key === 'saver' && !cfg.interval) { toast('The screen saver shows changing wallpapers: set Change wallpaper first', 3500); return; }
         var i = (optionIndex(def) + dir + def.options.length) % def.options.length;
         var before = cfg[def.key];
         cfg[def.key] = def.options[i][0];
         save(def.key);
         if (def.key === 'interval') { scheduleWalls(); }
+        if (def.key === 'interval' || def.key === 'saver') { saverArm(); }
         if (def.key === 'source') { onlineReset(); refreshHaWalls(); nextWall(); haSubscribe(); }
-        if (def.key === 'motion' || def.key === 'captions') { wallPos = (wallPos + playlist().length - 1) % Math.max(1, playlist().length); nextWall(); }
+        if (def.key === 'motion') { wallPos = (wallPos + playlist().length - 1) % Math.max(1, playlist().length); nextWall(); }
+        if (def.key === 'captions') { $('caption').textContent = $('saverCap').textContent = cfg.captions && wallShown ? wallShown.caption : ''; }   // same picture, name on or off
         if (def.key === 'clock24') { tickClock(); renderWeather(!ha.connected); }
         if (def.key === 'wxStyle') { wxSubscribe(); renderWeather(!ha.connected); }
         if (def.key === 'season') {
@@ -7557,6 +7594,12 @@
     function onKey(e) {
         var k = e.keyCode, handled = true;
         if (!k) { return; }
+        saverArm();                              // every key restarts the idle time
+        if (saver.on) {                          // and the first one only wakes the screen
+            saverShow(false);
+            if (e.preventDefault) { e.preventDefault(); }
+            return;
+        }
 
         if (!trk.open && mode !== 'video' && mode !== 'camera' && mode !== 'editor' && mode !== 'jfinput' && musMediaKey(k)) {
             if (e.preventDefault) { e.preventDefault(); }
@@ -7624,6 +7667,8 @@
             if (mode === 'video') { vpClose(); }   // saves the resume point; the details view offers Resume
             clearInterval(wallTimer);
             clearTimeout(clockTimer);
+            clearTimeout(saver.timer);
+            saverShow(false);
             clearTimeout(camStill.timer);
             wallTimer = null;
             updateFx();
@@ -7632,6 +7677,7 @@
             tickClock();                                           // also restarts the effects
             if (Date.now() - haListAt > 5 * 60000) { refreshHaWalls(); }
             scheduleWalls();
+            saverArm();
             if (!ha.ws && !ha.authFailed) { ha.retryMs = 2000; haConnect(); }
             musUnhold('hidden', false);             // waits, paused, for Play
         }
@@ -7661,6 +7707,7 @@
         }
         refreshHaWalls();
         scheduleWalls();
+        saverArm();
         renderWidgets();
         H.apps.list(function (list) {
             if (list) { installedApps = list; }

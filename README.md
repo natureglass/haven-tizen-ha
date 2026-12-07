@@ -95,6 +95,9 @@ the home screen.
 - **Online photos (optional):** like the screensaver on an Android TV or Shield, Haven can
   show a new photo from the internet at each wallpaper change. See
   [Online photos](#online-photos).
+- **Screen saver (optional):** after 5, 10, 15 or 30 idle minutes only the changing wallpapers,
+  the seasonal effects, the clock and the wallpaper name stay on screen. See
+  [Screen saver](#screen-saver).
 - **Library (Jellyfin):** sign in to your Jellyfin server from Settings with Quick Connect
   or a password and a fifth page appears with your films and series: Continue watching,
   Recently added, and everything in a poster grid you can sort, filter with the All / Movies
@@ -685,14 +688,29 @@ How it behaves:
   itself.
 - One request lasts 40 photos, so at one photo a minute that is about 40 requests a day.
   Pexels allows 200 an hour.
-- Each photo is credited at the bottom left, for example *Photo: Ana Silva / Pexels*. The
-  credit shows even when **Wallpaper names** is off, because both services ask for it.
+- Each photo is credited at the bottom left, for example *Photo: Ana Silva / Pexels*.
+  **Wallpaper names** turns the credits on and off, like the names of the other pictures.
 - Photos mostly about a person, and portrait-shaped ones, are skipped.
 - No internet, a refused key, or a used-up hour: Haven shows its own pictures and tries again
   a few minutes later. The Yellow status page says why.
 - Home Assistant is not needed for any of this.
 
-**Other settings:** wallpaper interval, wallpaper source (built-in, Home Assistant, both or online),
+### Screen saver
+
+**Settings > Screen saver:** Off (the default), or after 5, 10, 15 or 30 minutes without a key
+press.
+
+- Everything fades out except the wallpapers, the seasonal effects, the clock with the date,
+  and the wallpaper name or photo credit (if **Wallpaper names** is on). The wallpapers keep
+  changing at their usual pace, so it pairs well with [online photos](#online-photos).
+- Any key brings the screen back exactly as it was. That first key does nothing else, so OK
+  can't open an app by accident.
+- It only works while the wallpapers change (**Change wallpaper** is not **Never**).
+  Otherwise the row says so.
+- It never starts over Settings or another panel, a film or a camera. Music keeps playing
+  underneath.
+
+**Other settings:** wallpaper interval, screen saver, wallpaper source (built-in, Home Assistant, both or online),
 slow motion (off by default, it costs GPU), weather style, theme, 12 or 24-hour clock, app icons,
 wallpaper names, and the Home Assistant address.
 
