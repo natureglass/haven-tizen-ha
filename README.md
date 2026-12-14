@@ -338,8 +338,13 @@ cameras, Library and Music all work. Copy them to Home Assistant to edit the des
    - `ha/haven/haven_media_thumbs.py` to `/config/haven/haven_media_thumbs.py` (for the
      [Media](#media) page's thumbnails)
    - `ha/packages/haven.yaml` to `/config/packages/haven.yaml`
-2. In `haven.yaml`, change `/media/Pictures` to your picture folder. It is only read; the TV
-   gets resized copies without location data.
+2. In `haven.yaml`, change `/media/Pictures` to the folder of pictures you want as wallpapers.
+   It is only read; the TV gets resized copies without location data. Those copies are in
+   `/config/www`, which anyone who can reach your Home Assistant can open without logging in
+   (see [Security notes](#security-notes)), so don't point it at private photos. To keep only
+   the built-in wallpapers, point it at an empty folder of its own, such as `/media/Wallpapers`.
+   Private photos belong anywhere else in the media folder: the [Media](#media) page shows
+   them without making copies in `/config/www`.
 3. Make sure `configuration.yaml` loads packages. `packages:` must sit **under**
    `homeassistant:`; on its own at the top level you get *Integration 'packages' not
    found*.
