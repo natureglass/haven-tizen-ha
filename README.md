@@ -65,8 +65,8 @@ the home screen.
 
 ## Features
 
-- **Pages:** Home, Controls, Weather, Cameras, Library (once you sign in to Jellyfin) and
-  Music (once you turn it on). Settings > **Screens** chooses which ones show and in what
+- **Pages:** Home, Controls, Weather, Cameras, Library (once you sign in to Jellyfin),
+  Music and Media (once you turn them on). Settings > **Screens** chooses which ones show and in what
   order, Home included. Haven opens on the first one, and Back leads there.
 - **Toolbar:** the bar at the top holds the Settings gear and a tab for each page. Press
   **Up** from the top of any page to reach it, Left / Right to go to another page (it slides
@@ -119,6 +119,8 @@ the home screen.
   its own card: solar, grid, battery (with its charge), gas and water around your home, with
   dots running along every flow, faster where more energy went. It appears by itself once Home
   Assistant has an Energy dashboard.
+- **Media:** a gallery of Home Assistant's media folder: folders, photo thumbnails, photos
+  full screen with Left / Right, a slideshow and videos. See [Media](#media).
 - **Themes:** Default (dark), Light, Slate, Night City, Comic Book, Woodtype, Switch and
   Geocities 98, picked in Settings > Theme; a theme is one entry in a table, so adding your own
   is a dozen colours. A theme can also carry a typeface and draw its own chrome — the inked
@@ -193,7 +195,8 @@ ha/                             files for Home Assistant's /config
   www/haven/design/             the live design the TV loads
   www/haven/wallpapers/         filled by the sync script
   haven/haven_wallpapers.py     resizes your pictures and writes list.json
-  packages/haven.yaml           shell_command, sync automation, sync script
+  haven/haven_media_thumbs.py   thumbnails and TV-sized copies for the Media page
+  packages/haven.yaml           shell commands, sync automation, scripts, Pexels key helper
   examples/haven_open_on_power_on.yaml
 tools/
   serve.py                      fake Home Assistant for testing in a desktop browser
@@ -332,6 +335,8 @@ cameras, Library and Music all work. Copy them to Home Assistant to edit the des
 1. Copy the files from `ha/` into `/config`:
    - `ha/www/haven/` to `/config/www/haven/`
    - `ha/haven/haven_wallpapers.py` to `/config/haven/haven_wallpapers.py`
+   - `ha/haven/haven_media_thumbs.py` to `/config/haven/haven_media_thumbs.py` (for the
+     [Media](#media) page's thumbnails)
    - `ha/packages/haven.yaml` to `/config/packages/haven.yaml`
 2. In `haven.yaml`, change `/media/Pictures` to your picture folder. It is only read; the TV
    gets resized copies without location data.
@@ -649,6 +654,56 @@ page appears in the toolbar. Nothing else needs installing.
   Tags are read from the start of the file only (a Range request), never the whole folder.
   While music plays, a design update from Home Assistant waits until it stops.
 
+### Media
+
+An optional page (tick **Media** in Settings > **Screens**) for browsing Home Assistant's media
+folder: *My media*, `/media` on Home Assistant OS, the **media** folder on the Samba share.
+It sits next to Library, which stays for Jellyfin.
+
+- **Folders and thumbnails:** folders first, then photos and videos, six to a row. OK on a
+  folder opens it; Back goes up one, and at the top Back leads to the first screen. Channel up
+  and down jump three rows. A folder of thousands stays quick: only the rows near the screen
+  are drawn.
+- **Full screen:** OK on a photo shows it as big as the screen allows. Left / Right go to the
+  previous / next photo or video in the folder, round the ends. The name, the position (12 / 80)
+  and the folder show for a few seconds after each move. Back returns to the grid, on the photo
+  you were looking at.
+- **Slideshow:** OK or Play on a photo, the **Slideshow** button at the top of the page, or Play
+  on a tile in the grid. OK or Play pauses it. Next to the button, three chips set it up (each
+  OK changes it; they're remembered):
+  - **3, 5, 10, 15 or 30 s** per photo (5 to start with)
+  - **In order** or **Shuffled**
+  - **Videos skipped** or **Videos play**: each video plays to the end, then the slideshow
+    carries on. A video the TV can't play is skipped.
+- **Videos** play in the same player as Library (Samsung's player: MP4 and MOV from phones,
+  H.264 and HEVC). OK on a video's card plays it; when it ends you're back on its card.
+- **Music** from the Music page keeps playing during a slideshow and pauses while a video plays.
+- The TV's own screen saver and Haven's stay away while a photo or the slideshow is on screen.
+
+**Thumbnails.** Home Assistant has none for the media folder, so the Haven package makes them
+(`haven_media_thumbs.py`, part of the Home Assistant files in setup step 3):
+
+- Opening a folder asks Home Assistant to make the thumbnails it's missing for that folder
+  only (`shell_command.haven_media_folder`), plus a copy of each photo at most 1920 x 1080 for
+  full screen. Folders you never open, camera recordings say, are left alone. Thumbnails come
+  first, so tiles fill in quickly; Home Assistant ends a run after 50 seconds, and Haven asks
+  again straight away until the folder is done.
+- Phone photos are turned the right way up, and location data is not copied. The originals
+  are never changed.
+- They're kept in `/media/.haven`, which Home Assistant's media browser hides. A copy whose
+  original is gone is removed the next time its folder is opened. They take tens of kilobytes
+  per thumbnail and a few hundred per full-screen copy, so roughly a tenth of the photos'
+  own size.
+- To prepare everything ahead: run the script **Haven: make all media thumbnails**
+  (Settings > Automations & scenes > Scripts) a few times; each run works for 50 seconds and
+  continues where the last stopped.
+- Without the package, the TV makes thumbnails itself, one photo at a time, and keeps them
+  only while Haven runs. Slower, and videos show an icon instead of a frame.
+
+Formats: JPEG, PNG, WebP, GIF and BMP photos; MP4, MOV, MKV, WebM and other videos the TV's
+player knows. iPhone HEIC photos don't show (the TV can't open them); save them as JPEG
+(iPhone: Settings > Camera > Formats > Most Compatible).
+
 ### Online photos
 
 **Settings > Wallpapers** has three online choices next to the built-in and Home Assistant
@@ -784,6 +839,8 @@ reinstalling, so it becomes the new fallback.
 | Jellyfin: Quick Connect "turned off on this server" | Jellyfin Dashboard > Quick Connect > enable, or sign in with a password |
 | No Library page | Sign in under Settings > Jellyfin, and check Library is ticked in Settings > Screens |
 | No Music page | Tick Music in Settings > Screens |
+| No Media page | Tick Media in Settings > Screens |
+| Media thumbnails stay empty (icons only) | Copy `haven_media_thumbs.py` to `/config/haven/` and the updated `haven.yaml` to `/config/packages/`, restart Home Assistant. Yellow on the remote: the Media line says where thumbnails come from |
 | Music: "No songs in Music yet" | Copy the songs into `/media/Music` (the `media` folder on the Samba share), or pick the folder in Settings > Music folder |
 | Music: a song is greyed out or skipped | The TV can't play that format (Yellow panel lists what it can), or the file was moved |
 | Library: a title says it needs video conversion | The TV can't play that video format; allow *Audio and video* in Settings > Jellyfin, or use a server with a GPU |
@@ -807,6 +864,10 @@ reinstalling, so it becomes the new fallback.
 - Everything in `/config/www` can be fetched without logging in by anyone who can reach
   your HA, including from the internet if HA is exposed. Only the resized wallpapers and
   the design are there, never the token.
+- The Media page uses the TV's logged-in Home Assistant connection: Home Assistant hands the
+  TV a link per file, signed and valid for 24 hours. The thumbnails in `/media/.haven` are as
+  private as the media folder itself, nothing goes to `/config/www`, and the TV keeps no
+  photos once Haven closes.
 - A Pexels key typed in Settings stays on that TV only. One kept in Home Assistant's helper
   is read over the TV's logged-in connection and only held in memory on the TV. Neither is
   in the repo or under `/config/www`. Like any helper, its value is in Home Assistant's

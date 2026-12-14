@@ -6,11 +6,17 @@
 #        packages: !include_dir_named packages
 # 3. Restart Home Assistant (also needed the first time /config/www exists).
 #
+# Media screen: the TV asks for thumbnails of each folder you open (shell_command
+# haven_media_folder); "Haven: make all media thumbnails" prepares every folder ahead. They are
+# kept in /media/.haven, which Home Assistant's media browser hides.
+#
 # Online photos from Pexels: paste your Pexels key into the "Haven Pexels key" helper below
 # (Settings > Devices & services > Helpers) instead of typing it on the TV with the remote.
 
 shell_command:
   haven_wallpapers: "python3 /config/haven/haven_wallpapers.py /media/Pictures /config/www/haven/wallpapers"
+  haven_media_folder: "python3 /config/haven/haven_media_thumbs.py /media --folder={{ folder | default('') }}"
+  haven_media_all: "python3 /config/haven/haven_media_thumbs.py /media --all"
 
 script:
   haven_wallpapers_now:
@@ -18,6 +24,12 @@ script:
     icon: mdi:image-sync
     sequence:
       - action: shell_command.haven_wallpapers
+  haven_media_all_now:
+    alias: "Haven: make all media thumbnails"
+    description: "Run it a few times for a big media folder: each run works for 50 seconds and continues where the last stopped."
+    icon: mdi:image-multiple
+    sequence:
+      - action: shell_command.haven_media_all
 
 automation:
   - id: haven_wallpapers_sync

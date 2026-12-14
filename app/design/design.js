@@ -221,7 +221,7 @@
     // dockApps: app IDs in dock order; null = never chosen, so YouTube and Internet are used.
     var DEFAULTS = { interval: 60, saver: 0, source: 'both', motion: false, season: 'auto', wxStyle: 'a', jfConvert: 'audio', jfMaxRes: 'auto', jfLibrary: 'show', theme: 'dark', clock24: true,
         icons: 'simple', captions: true, focus: 0, widgets: null, dockApps: null, screens: null, screensOff: null,
-        musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home' };
+        musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home', medSecs: 5, medShuffle: false, medVideos: false };
     var cfg = {};
     (function () {
         for (var k in DEFAULTS) { if (DEFAULTS.hasOwnProperty(k)) { cfg[k] = H.get(k, DEFAULTS[k]); } }
@@ -234,6 +234,14 @@
             cfg.screensOff = off;
             H.set('screensOff', off);
             H.set('musIntro', true);
+        }
+        // Media too: Settings > Screens turns it on
+        if (!H.get('medIntro', false)) {
+            var off2 = (cfg.screensOff || []).slice(0);
+            if (off2.indexOf('media') < 0) { off2.push('media'); }
+            cfg.screensOff = off2;
+            H.set('screensOff', off2);
+            H.set('medIntro', true);
         }
     }());
 
@@ -285,6 +293,7 @@
                 '<section class="page" id="pageLibrary"><section id="libArea"></section><section id="libDetail"></section></section>' +
                 '<section class="page" id="pageMusic"><section id="musArea"></section></section>' +
                 '<section class="page" id="pageEnergy"><section id="enArea"></section></section>' +
+                '<section class="page" id="pageMedia"><section id="medArea"></section></section>' +
             '</div>' +
             '<div id="tabs"></div>' +
             '<div id="saverCap"></div>' +
@@ -300,6 +309,11 @@
                 '<div id="camBar"><span id="camLive" hidden></span><span id="camName"></span></div>' +
                 '<div id="camStatus"></div>' +
                 '<div id="camHint"></div>' +
+            '</section>' +
+            '<section id="medView" hidden>' +
+                '<img class="mvimg" id="medA" alt=""><img class="mvimg" id="medB" alt="">' +
+                '<div id="medCard"></div><div id="medSpin"></div>' +
+                '<div id="medInfo"><div id="medName"></div><div id="medMeta"></div><div id="medHint"></div></div>' +
             '</section>' +
             '<section id="vid" hidden>' +
                 '<video id="vidVideo" hidden></video>' +
@@ -1512,7 +1526,7 @@
 
     // Called whenever something that affects the effects changes; cheap when nothing does.
     function updateFx() {
-        var plan = fxPlanNow(), visible = !document.hidden && mode !== 'camera' && mode !== 'video' && page !== P_CAM;
+        var plan = fxPlanNow(), visible = !document.hidden && mode !== 'camera' && mode !== 'video' && mode !== 'media' && page !== P_CAM;
         fx.plan = plan;
         var sig = plan.name ? plan.name + '|' + plan.wind.level + '|' + plan.wind.dir : '';
         if (sig !== fx.sig) {
@@ -2178,6 +2192,7 @@
             ha.status = 'connected';
             if (ha.discovered) { haSubscribe(); } else { haDiscover(); }
             musOnConnect();
+            if (pos(P_MED) >= 0 && (page === P_MED || !med.loadedAt)) { medLoad(true); }
         } else if (msg.type === 'auth_invalid') {
             ha.authFailed = true;
             ha.status = 'token rejected, check haToken in shell-config.js';
@@ -2464,15 +2479,15 @@
 
     // A page's number is its identity (and its place in #pages); ORDER is what's shown, left to right
     // (Settings > Screens). Home is always there and always first.
-    var PAGE_NAMES = ['Home', 'Controls', 'Weather', 'Cameras', 'Library', 'Music', 'Energy'];
-    var PAGE_KEYS = ['home', 'controls', 'weather', 'cameras', 'library', 'music', 'energy'];
+    var PAGE_NAMES = ['Home', 'Controls', 'Weather', 'Cameras', 'Library', 'Music', 'Energy', 'Media'];
+    var PAGE_KEYS = ['home', 'controls', 'weather', 'cameras', 'library', 'music', 'energy', 'media'];
     var P_HOME = 0, P_CTL = 1, P_WX = 2, P_CAM = 3;
     var ORDER = [0, 1, 2, 3];
     var tabFocus = null;      // the toolbar at the top has the focus: 0 = the gear, 1.. = ORDER[n - 1]
     var tabsSig = '';
     var page = 0;
-    var sel = ['dock', null, null, null, null, null, null];   // focus per page: 'dock', 'edge:l', 'edge:r', 'eid:<id>', 'cam:<id>', 'day:<n>', 'lib', 'mus'
-    var selBeforeEdge = [null, null, null, null, null, null, null];
+    var sel = ['dock', null, null, null, null, null, null, null];   // focus per page: 'dock', 'edge:l', 'edge:r', 'eid:<id>', 'cam:<id>', 'day:<n>', 'lib', 'mus', 'med'
+    var selBeforeEdge = [null, null, null, null, null, null, null, null];
     var pageTimer = null;
 
     function pos(p) { return ORDER.indexOf(p); }
@@ -2550,6 +2565,7 @@
         updateFx();
         if (p === P_LIB) { libLoad(false); }
         if (p === P_MUS) { musLoad(false); }
+        if (p === P_MED) { medLoad(false); }
         if (p === P_EN) { enLoad(false); }
         enAnimate();
     }
@@ -2594,6 +2610,7 @@
         if (p === P_HOME) { return dockApps().length > 0 || sensorsFocusable(); }
         if (p === P_LIB) { return !!lib.loadedAt; }
         if (p === P_MUS) { return musHasFocus(); }
+        if (p === P_MED) { return medHasFocus(); }
         return itemsOf(p).length > 0;
     }
 
@@ -2608,6 +2625,8 @@
             sel[p] = 'lib';
         } else if (p === P_MUS) {
             sel[p] = 'mus';
+        } else if (p === P_MED) {
+            sel[p] = 'med';
         } else if (!sel[p] || sel[p].indexOf('edge:') === 0 || !itemByKey(p, sel[p])) {
             var back = selBeforeEdge[p] && itemByKey(p, selBeforeEdge[p]) ? selBeforeEdge[p] : itemsOf(p)[0].key;
             sel[p] = back;
@@ -2648,6 +2667,7 @@
         var out = [];
         if (p === P_LIB) { return lib.loadedAt ? [{ key: 'lib', el: $('libArea'), x: 0, y: 0, w: 1, h: 1 }] : []; }
         if (p === P_MUS) { return musHasFocus() ? [{ key: 'mus', el: $('musArea'), x: 0, y: 0, w: 1, h: 1 }] : []; }
+        if (p === P_MED) { return medHasFocus() ? [{ key: 'med', el: $('medArea'), x: 0, y: 0, w: 1, h: 1 }] : []; }
         var nodes = p === P_CTL ? document.querySelectorAll('#ctlTrack .ctl') : p === P_CAM ? document.querySelectorAll('#camArea .camtile')
             : p === P_WX ? document.querySelectorAll('#wxArea .wday') : p === P_HOME && sensorsFocusable() ? document.querySelectorAll('#sensors .scard') : [];
         each(nodes, function (el) {
@@ -2684,6 +2704,7 @@
         if (page === P_WX) { wxFollowFocus(); }
         libApplyFocus();
         musApplyFocus();
+        medApplyFocus();
     }
 
     function toEdge(side) {
@@ -2742,6 +2763,7 @@
         }
         if (page === P_LIB) { return onLibKey(k); }
         if (page === P_MUS) { return onMusKey(k); }
+        if (page === P_MED) { return onMedKey(k); }
         if (page === 0 && s.indexOf('sen:') === 0) {
             if (k === KEY.LEFT) { moveSpatial(-1, 0); }
             else if (k === KEY.RIGHT) { moveSpatial(1, 0); }
@@ -2792,7 +2814,7 @@
         renderWeather(stale);
         // arrived (at start-up, say) while the page had nothing to focus, so the focus went to the
         // arrow at the side: its first item, now that it has one
-        if (page !== P_HOME && page !== P_LIB && page !== P_MUS && String(sel[page] || '').indexOf('edge:') === 0 && !selBeforeEdge[page]) {
+        if (page !== P_HOME && page !== P_LIB && page !== P_MUS && page !== P_MED && String(sel[page] || '').indexOf('edge:') === 0 && !selBeforeEdge[page]) {
             var first = itemsOf(page)[0];
             if (first) { sel[page] = first.key; unpark(); }
         }
@@ -4169,7 +4191,7 @@
     // are burned in by the server (a video conversion). Progress goes to Jellyfin every 10 s, on
     // pause, seek and stop, so Resume is current here and in every other Jellyfin app.
 
-    var vp = { item: null, streams: null, ctx: null, engine: null, tok: 0, started: false, paused: false, buffering: false,
+    var vp = { plain: null, item: null, streams: null, ctx: null, engine: null, tok: 0, started: false, paused: false, buffering: false,
                osd: false, pos: 0, at: 0, dur: 0, audio: 0, sub: -1, burn: false, subs: null, subKey: '', subTok: 0, subHtml: '',
                seek: null, seeking: false, seekTimer: null, seekN: 0, seekAt: 0, osdTimer: null, tick: null, awake: null,
                lastReport: 0, lastSec: -1, note: '', triedConvert: false, triedResume: false, tip: '' };
@@ -4310,6 +4332,38 @@
 
     function vpEngine() { return VP_ENGINES.avplay.ok() ? VP_ENGINES.avplay : VP_ENGINES.video; }
 
+    // A video from Home Assistant's media folder (the Media page): played as it is, no Jellyfin
+    // (no formats to agree, no progress reports, no tracks to pick). done(ended) runs after it closes.
+    function vpOpenPlain(name, url, done) {
+        musHold('video');
+        vpStopEngine();
+        vp.tok++;
+        vp.item = { Name: name, Id: '', Chapters: [] };
+        vp.streams = { audio: [], subs: [], video: null };
+        vp.plain = { done: done };
+        vp.audio = 0;
+        vp.sub = -1;
+        vp.started = vp.paused = vp.burn = vp.triedConvert = vp.triedResume = false;
+        vp.ctx = null;
+        vp.subs = null; vp.subKey = ''; vp.subHtml = '';
+        vp.seek = null; vp.seeking = false;
+        vp.pos = vp.at = 0;
+        vp.dur = 0;
+        vp.note = ''; vp.tip = '';
+        mode = 'video';
+        clearInterval(wallTimer);
+        wallTimer = null;
+        updateFx();
+        $('vidSub').innerHTML = '';
+        $('vid').hidden = false;
+        vpRenderStatic();
+        vpMsg('Starting ' + name + '...');
+        vpShowOsd(0);
+        vpScreenSaver(false);
+        vpKeepAwake(true);
+        vpOpenEngine({ url: url, audio: 0, sub: -1, burn: false, method: 'DirectPlay', label: 'Home Assistant', mediaSourceId: '', playSessionId: '' }, 0);
+    }
+
     // item: the full item (MediaSources, Chapters); opts: { start (s), audio, sub (indexes into libStreams lists, sub -1 = off) }
     function vpOpen(item, opts) {
         opts = opts || {};
@@ -4368,7 +4422,7 @@
         vp.audio = r.audio;
         vp.sub = r.sub;
         vp.burn = r.burn;
-        vp.ctx = { itemId: vp.item.Id, mediaSourceId: r.mediaSourceId, playSessionId: r.playSessionId, method: r.method, label: r.label,
+        vp.ctx = vp.plain ? null : { itemId: vp.item.Id, mediaSourceId: r.mediaSourceId, playSessionId: r.playSessionId, method: r.method, label: r.label,
                    audioIndex: a ? a.Index : undefined, subIndex: s ? s.Index : -1 };
         vp.engine = eng;
         vp.started = false;
@@ -4393,7 +4447,7 @@
         if (d > 1) { vp.dur = d; }
         vpMsg('');
         vpRemember('');
-        jfReport('start', vp.ctx, vp.pos, false).then(null, function () { /* the next report retries */ });
+        if (vp.ctx) { jfReport('start', vp.ctx, vp.pos, false).then(null, function () { /* the next report retries */ }); }
         vp.lastReport = Date.now();
         if (!vp.tick) { vp.tick = setInterval(vpTick, 250); }
         vpLoadSubs();
@@ -4409,6 +4463,11 @@
         vpRemember(msg);
         vpStopEngine();
         var retry = null;
+        if (vp.plain) {                                   // nothing to convert it with: say so
+            vpClose({ failed: true });
+            toast((vp.started ? 'Playback stopped: ' : 'This TV can\'t play this video: ') + msg, 7000);
+            return;
+        }
         if (!vp.started && ctx && ctx.method === 'DirectPlay' && cfg.jfConvert !== 'off' && !vp.triedConvert) {
             vp.triedConvert = true;
             vp.note = 'Direct play didn\'t work on this TV, so Jellyfin is converting this title.';
@@ -4440,10 +4499,11 @@
         else if (/avplay-on/.test($('stage').className) && mode === 'video') { VP_ENGINES.avplay.stop(); }
     }
 
-    // opts: { ended } -- the end of the film saves it as watched
+    // opts: { ended } -- the end of the film saves it as watched; { failed } a plain video that couldn't play
     function vpClose(opts) {
         opts = opts || {};
-        var ctx = vp.ctx, started = vp.started, item = vp.item, tracks = { audio: vp.audio, sub: vp.sub };
+        var ctx = vp.ctx, started = vp.started, item = vp.item, tracks = { audio: vp.audio, sub: vp.sub }, plain = vp.plain;
+        vp.plain = null;
         var pos = opts.ended ? vp.dur : vp.seek !== null ? vp.seek : vp.pos;
         vp.tok++;
         clearInterval(vp.tick);
@@ -4470,6 +4530,7 @@
         updateFx();
         applyFocus();
         musUnhold('video', true);
+        if (plain) { if (plain.done) { plain.done(!!opts.ended, !!opts.failed); } return; }
         if (report && item) {
             var after = function () { libAfterPlay(item, tracks); };
             report.then(after, after);
@@ -4801,7 +4862,7 @@
         else if (k === KEY.FF) { vpSeekBy(30); }
         else if (k === KEY.CH_UP || k === KEY.PAGE_UP) { vpChapter(1); }
         else if (k === KEY.CH_DOWN || k === KEY.PAGE_DOWN) { vpChapter(-1); }
-        else if (k === KEY.UP) { vpPickTracks(0); }
+        else if (k === KEY.UP && !vp.plain) { vpPickTracks(0); }
         else { vpShowOsd(4000); }
         return true;
     }
@@ -6422,6 +6483,743 @@
         tags: function (id) { return { names: musNames[id] || null, length: musDurs[id] || 0, cover: !!(mus.tags[id] && mus.tags[id].art) }; }
     };
 
+    // ------------------------------------------------------------------ Media page
+    //
+    // The optional 8th page, off until you turn it on in Settings > Screens: a gallery of Home
+    // Assistant's media folder (My media, /media on Home Assistant OS). Folders, photos and videos
+    // come over the widgets' WebSocket like the Music page's songs (media_source/browse_media),
+    // each file on a signed link (media_source/resolve_media).
+    //
+    // Thumbnails: Home Assistant gives none, so the Haven package's haven_media_thumbs.py makes them
+    // in /media/.haven (hidden from the media browser): .haven/t/<path>.jpg for the grid and
+    // .haven/s/<path>.jpg, at most 1920x1080 and turned the right way up, for full screen. Opening a
+    // folder asks Home Assistant to make the ones it's missing (shell_command.haven_media_folder),
+    // so only folders you browse are done. Until they're there (or without the package) the TV
+    // makes its own, one photo at a time, kept in memory while Haven runs; videos show an icon.
+    //
+    // OK on a photo opens it full screen: Left / Right go through the folder, OK or Play runs a
+    // slideshow. Videos play in the Jellyfin player's screen (music pauses meanwhile). The
+    // slideshow's pace, order and videos are chips in the page's header.
+
+    var P_MED = 7;
+    var MED_ROOT = 'media-source://media_source';
+    var MED_COLS = 6, MED_TW = 268, MED_TH = 201, MED_STEP_X = 292, MED_ROW_H = 262, MED_VIEW_H = 830, MED_ROWS_SEEN = 3;
+    var MED_THUMB_CAP = 150;           // thumbnails the TV made itself (small canvases), kept in memory
+    var MED_SECS = [3, 5, 10, 15, 30];
+    var MED_ICON = {
+        folder: '<svg class="glyph" viewBox="0 0 100 100"><path d="M14 30 H40 L48 38 H86 V74 H14 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/></svg>',
+        photo: '<svg class="glyph" viewBox="0 0 100 100"><rect x="16" y="24" width="68" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="5"/><path d="M22 70 L42 48 L56 62 L64 54 L80 70" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><circle cx="66" cy="38" r="6" fill="currentColor"/></svg>',
+        play: '<svg class="glyph" viewBox="0 0 100 100"><path d="M38 26 L76 50 L38 74 Z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/></svg>'
+    };
+
+    var med = {
+        path: [], items: [], view: [], loadedAt: 0, loading: false, error: '', gen: 0, f: null, top: 0, focusShown: false,
+        cameFrom: '', thumbs: {}, thumbOrder: [], queue: [], busy: 0, tvBusy: false, script: null, asked: {}, making: {},
+        urls: {}, screenOk: {}, v: null, autoTurn: null
+    };
+
+    // ---------------------------------------------------- Home Assistant
+
+    function medBrowse(id) { return musBrowse(id); }
+
+    function medResolve(id) {
+        var c = med.urls[id];
+        if (c && Date.now() - c.at < 20 * 3600000) { return Promise.resolve(c.url); }
+        return new Promise(function (ok, bad) {
+            if (!ha.connected) { bad(new Error('Home Assistant is not connected')); return; }
+            haSend('media_source/resolve_media', { media_content_id: id }, function (s, res, err) {
+                if (!s || !res || !res.url) { bad(new Error((err && err.message) || 'no link for this file')); return; }
+                var url = /^https?:/i.test(res.url) ? res.url : H.ha().url + res.url;
+                med.urls[id] = { url: url, at: Date.now() };
+                ok(url);
+            });
+        });
+    }
+
+    // media-source://media_source/local/Photos/a.jpg -> { dir: 'local', rel: 'Photos/a.jpg' }
+    function medSplit(id) {
+        var m = /^media-source:\/\/media_source\/([^\/]+)\/?(.*)$/.exec(id || '');
+        if (!m) { return null; }
+        return { dir: m[1], rel: m[2].replace(/^\.\/?$/, '').replace(/^\.\//, '') };
+    }
+
+    // The copies haven_media_thumbs.py makes next to the original: 't' thumbnail, 's' full screen.
+    function medCopyId(id, kind) {
+        var p = medSplit(id);
+        return p && p.rel ? MED_ROOT + '/' + p.dir + '/.haven/' + kind + '/' + p.rel + '.jpg' : '';
+    }
+
+    // Ask Home Assistant to make this folder's thumbnails (once per folder in 10 minutes). The
+    // answer comes when the script has finished; then the tiles still without one try again.
+    function medMakeThumbs() {
+        var here = med.path[med.path.length - 1], p = here && (here.id === MED_ROOT ? { dir: 'local', rel: '' } : medSplit(here.id));
+        if (!p || p.dir !== 'local' || med.script === false) { return; }
+        var key = p.rel, missing = med.view.some(function (it) { var t = med.thumbs[it.id]; return !t || t.state !== 'ok' || t.tv; });
+        if (!missing || med.making[key] || (med.asked[key] && Date.now() - med.asked[key] < 600000)) { return; }
+        med.asked[key] = Date.now();
+        med.making[key] = true;
+        var gen = med.gen, t0 = Date.now();
+        haSend('call_service', { domain: 'shell_command', service: 'haven_media_folder', service_data: { folder: encodeURIComponent(p.rel) } },
+            function (s, r, err) {
+                delete med.making[key];
+                if (!s && err && /not found|unknown|not_found/i.test(err.message || err.code || '')) { med.script = false; return; }
+                med.script = true;
+                if (gen !== med.gen) { return; }
+                // a run that used its whole time (50 s) stopped part-way: the next one right away
+                if (Date.now() - t0 > 40000) { med.asked[key] = 0; setTimeout(medMakeThumbs, 0); }
+                each(med.view, function (it) {
+                    var t = med.thumbs[it.id];
+                    if (t && (t.state === 'fail' || t.tv)) { delete med.thumbs[it.id]; }
+                    delete med.screenOk[it.id];
+                });
+                medQueueThumbs();
+            });
+    }
+
+    // ---------------------------------------------------- the folder
+
+    function medRootTitle() { return 'My media'; }
+
+    function medLoad(force) {
+        if (med.loading) { return; }
+        if (!force && med.loadedAt && Date.now() - med.loadedAt < 120000) { return; }
+        if (!H.ha().token || !ha.connected) { medRender(); return; }
+        med.loading = true;
+        var gen = ++med.gen;
+        if (!med.path.length) { med.path = [{ id: MED_ROOT, title: medRootTitle() }]; }
+        if (!med.loadedAt) { medRender(); }
+        medBrowse(med.path[med.path.length - 1].id).then(function (res) {
+            if (gen !== med.gen) { return; }
+            med.loading = false;
+            med.error = '';
+            med.loadedAt = Date.now();
+            medSetItems(res);
+            var arrived = page === P_MED && String(sel[P_MED] || '').indexOf('edge:') === 0 && !selBeforeEdge[P_MED];
+            if (arrived) { sel[P_MED] = 'med'; }
+            if (page === P_MED) { unpark(); }
+            medRender();
+            if (arrived || page === P_MED) { applyFocus(); }
+            medMakeThumbs();
+        }, function (e) {
+            if (gen !== med.gen) { return; }
+            med.loading = false;
+            if (med.path.length > 1) { med.path = med.path.slice(0, 1); medLoad(true); return; }
+            med.loadedAt = 0;
+            med.items = [];
+            med.view = [];
+            med.error = 'Couldn\'t open My media on Home Assistant (' + e.message + ').';
+            medRender();
+        });
+    }
+
+    function medSetItems(res) {
+        var dirs = [], files = [];
+        each(res.children || [], function (c) {
+            var mime = c.media_content_type || '';
+            if (c.can_expand) { dirs.push({ kind: 'dir', id: c.media_content_id, name: c.title }); }
+            else if (c.media_class === 'image' || /^image\//i.test(mime)) { files.push({ kind: 'photo', id: c.media_content_id, name: c.title, mime: mime }); }
+            else if (c.media_class === 'video' || /^video\//i.test(mime)) { files.push({ kind: 'video', id: c.media_content_id, name: c.title, mime: mime }); }
+        });
+        function byName(a, b) { var x = musSortKey(a.name), y = musSortKey(b.name); return x < y ? -1 : x > y ? 1 : 0; }
+        dirs.sort(byName);
+        files.sort(byName);
+        med.items = dirs.concat(files);
+        med.view = files;
+        med.f = { z: med.items.length ? 'grid' : 'act', i: 0, c: 0 };
+        if (med.cameFrom) {
+            each(med.items, function (it, i) { if (it.id === med.cameFrom) { med.f = { z: 'grid', i: i, c: 0 }; } });
+            med.cameFrom = '';
+        }
+        med.top = 0;
+        medFix();
+    }
+
+    function medOpenDir(it) {
+        med.path.push({ id: it.id, title: it.name });
+        med.items = []; med.view = []; med.loadedAt = 0; med.f = null; med.top = 0;
+        medLoad(true);
+    }
+
+    function medUp() {
+        if (med.path.length < 2) { return; }
+        med.cameFrom = med.path.pop().id;
+        med.items = []; med.view = []; med.loadedAt = 0; med.f = null; med.top = 0;
+        medLoad(true);
+    }
+
+    // ---------------------------------------------------- thumbnails
+
+    function medThumbsVisible() {
+        var from = Math.max(0, (med.top - 1) * MED_COLS), to = Math.min(med.items.length, (med.top + MED_ROWS_SEEN + 2) * MED_COLS), out = [];
+        for (var i = from; i < to; i++) { if (med.items[i].kind !== 'dir') { out.push(med.items[i]); } }
+        return out;
+    }
+
+    function medThumbSet(id, state, url, tv, canvas) {
+        med.thumbs[id] = { state: state, url: url || '', tv: !!tv, canvas: canvas || null };
+        if (tv) {
+            med.thumbOrder.push(id);
+            while (med.thumbOrder.length > MED_THUMB_CAP) {
+                var old = med.thumbOrder.shift();
+                if (med.thumbs[old] && med.thumbs[old].tv) { delete med.thumbs[old]; }
+            }
+        }
+        var el = document.querySelector('#medTrack .mtile[data-id="' + medAttr(id) + '"] .mthumb');
+        if (el) { medPaintThumb(el, med.thumbs[id], medItem(id)); }
+    }
+
+    function medAttr(id) { return String(id).replace(/["\\]/g, '_'); }
+    function medItem(id) { for (var i = 0; i < med.items.length; i++) { if (med.items[i].id === id) { return med.items[i]; } } return null; }
+
+    function medPaintThumb(el, t, it) {
+        var ok = t && t.state === 'ok';
+        if (ok && t.canvas) {                       // made on the TV: the small canvas itself moves into the tile
+            el.style.backgroundImage = '';
+            el.className = 'mthumb has';
+            el.innerHTML = '';
+            el.appendChild(t.canvas);
+            return;
+        }
+        el.style.backgroundImage = ok ? 'url("' + t.url + '")' : '';
+        el.className = 'mthumb' + (ok ? ' has' : '') + (t && t.state === 'loading' ? ' busy' : '');
+        el.innerHTML = ok ? (it && it.kind === 'video' ? '<i class="mplay">' + MED_ICON.play + '</i>' : '')
+            : (it && it.kind === 'video' ? '<i class="mplay">' + MED_ICON.play + '</i>' : MED_ICON.photo);
+    }
+
+    // Tiles near the screen get theirs: Home Assistant's copy if it's there (4 at a time), else
+    // the TV makes one from the photo (1 at a time).
+    function medQueueThumbs() {
+        each(medThumbsVisible(), function (it) {
+            if (!med.thumbs[it.id]) { med.thumbs[it.id] = { state: 'loading' }; med.queue.push(it); }
+        });
+        medPump();
+    }
+
+    function medPump() {
+        var near = {};
+        each(medThumbsVisible(), function (it) { near[it.id] = true; });
+        while (med.busy < 4 && med.queue.length) {
+            var it = med.queue.shift();
+            if (!near[it.id]) { delete med.thumbs[it.id]; continue; }      // scrolled away: asked again when it's back
+            medThumbHa(it);
+        }
+    }
+
+    function medThumbHa(it) {
+        var tid = medCopyId(it.id, 't'), gen = med.gen;
+        med.busy++;
+        function done() { med.busy--; medPump(); }
+        if (!tid) { done(); medThumbFallback(it); return; }
+        medResolve(tid).then(function (url) {
+            var img = new Image();
+            img.onload = function () { img.onload = img.onerror = null; medThumbSet(it.id, 'ok', url); done(); };
+            img.onerror = function () { img.onload = img.onerror = null; done(); if (gen === med.gen) { medThumbFallback(it); } };
+            img.src = url;
+        }, function () { done(); medThumbFallback(it); });
+    }
+
+    var medTvQueue = [];
+    function medThumbFallback(it) {
+        if (it.kind !== 'photo') { medThumbSet(it.id, 'fail'); return; }
+        medTvQueue.push(it);
+        medTvNext();
+    }
+
+    function medTvNext() {
+        if (med.tvBusy || !medTvQueue.length) { return; }
+        var it = medTvQueue.shift(), near = false;
+        each(medThumbsVisible(), function (x) { if (x.id === it.id) { near = true; } });
+        var t = med.thumbs[it.id];
+        if (!near || (t && t.state === 'ok')) { if (!near && t && t.state === 'loading') { delete med.thumbs[it.id]; } medTvNext(); return; }
+        med.tvBusy = true;
+        medResolve(it.id).then(function (url) {
+            return medOrientation(url, it.mime).then(function (info) { return medDrawThumb(url, info); });
+        }).then(function (canvas) {
+            medThumbSet(it.id, 'ok', '', true, canvas);
+        }, function () {
+            medThumbSet(it.id, 'fail');
+        }).then(function () { med.tvBusy = false; medTvNext(); });
+    }
+
+    // The photo, drawn small and the right way up into a canvas that becomes the tile; the big
+    // picture is let go straight away. (Never read back: a picture from another address can be
+    // drawn but not read, and Home Assistant's links are another address.)
+    function medDrawThumb(url, info) {
+        return new Promise(function (ok, bad) {
+            var img = new Image();
+            img.onload = function () {
+                try {
+                    var turn = medTurnFor(info, img.width, img.height), side = turn === 90 || turn === -90;
+                    var w = side ? img.height : img.width, h = side ? img.width : img.height;
+                    var cw = 320, ch = 240, s = Math.max(cw / w, ch / h);
+                    var c = document.createElement('canvas');
+                    c.width = cw; c.height = ch;
+                    c.setAttribute('data-turn', turn);
+                    var g = c.getContext('2d');
+                    g.translate(cw / 2, ch / 2);
+                    g.rotate(turn * Math.PI / 180);
+                    g.drawImage(img, -img.width * s / 2, -img.height * s / 2, img.width * s, img.height * s);
+                    img.onload = img.onerror = null;
+                    img.src = '';
+                    ok(c);
+                } catch (e) { bad(e); }
+            };
+            img.onerror = function () { img.onload = img.onerror = null; bad(new Error('not a picture this TV can show')); };
+            img.src = url;
+        });
+    }
+
+    // A JPEG's EXIF orientation (1 = as stored; 3, 6, 8 = turned) and its stored size, from its
+    // first 64 KB: { o, w, h }. Home Assistant's copies are already turned.
+    function medOrientation(url, mime) {
+        var none = { o: 1, w: 0, h: 0 };
+        if (!/jpe?g/i.test(mime || '')) { return Promise.resolve(none); }
+        return musRange(url, 0, 65535).then(function (b) {
+            if (b[0] !== 0xFF || b[1] !== 0xD8) { return none; }
+            var out = { o: 1, w: 0, h: 0 }, i = 2;
+            while (i + 9 < b.length && b[i] === 0xFF) {
+                var mk = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+                if (mk === 0xE1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) {
+                    var t = i + 10, le = b[t] === 0x49;
+                    var u16 = function (p) { return le ? b[p] | (b[p + 1] << 8) : (b[p] << 8) | b[p + 1]; };
+                    var u32 = function (p) { return le ? (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16)) + b[p + 3] * 16777216 : (b[p] << 24 >>> 0) + (b[p + 1] << 16) + (b[p + 2] << 8) + b[p + 3]; };
+                    var ifd = t + u32(t + 4), n = ifd + 2 < b.length ? u16(ifd) : 0;
+                    for (var e = 0; e < n && ifd + 14 + e * 12 < b.length; e++) {
+                        var at = ifd + 2 + e * 12;
+                        if (u16(at) === 0x0112) { var v = u16(at + 8); out.o = v >= 1 && v <= 8 ? v : 1; }
+                    }
+                } else if (mk >= 0xC0 && mk <= 0xCF && mk !== 0xC4 && mk !== 0xC8 && mk !== 0xCC) {   // start of frame: the stored size
+                    out.h = (b[i + 5] << 8) | b[i + 6];
+                    out.w = (b[i + 7] << 8) | b[i + 8];
+                    break;
+                }
+                if (mk === 0xDA) { break; }
+                i += 2 + len;
+            }
+            return out;
+        }, function () { return none; });
+    }
+
+    function medTurn(o) { return o === 3 || o === 4 ? 180 : o === 5 || o === 6 ? 90 : o === 7 || o === 8 ? -90 : 0; }
+
+    // How far Haven turns a picture the browser drew at w x h. The TV's browser (Chromium 56)
+    // ignores the EXIF orientation; browsers since Chrome 81 apply it themselves, which shows as
+    // the stored width and height swapped. A turned-on-its-side photo tells which this is.
+    function medTurnFor(info, w, h) {
+        var t = medTurn(info && info.o);
+        if (!t) { return 0; }
+        if ((t === 90 || t === -90) && info.w && info.h) {
+            med.autoTurn = !(w === info.w && h === info.h);
+            return med.autoTurn ? 0 : t;
+        }
+        var auto = med.autoTurn !== null ? med.autoTurn : 'imageOrientation' in document.documentElement.style;
+        return auto ? 0 : t;
+    }
+
+    // ---------------------------------------------------- on screen
+
+    function medFocusOn() { return page === P_MED && sel[P_MED] === 'med' && tabFocus === null && mode === 'dock'; }
+    function medHasFocus() { return !!med.loadedAt; }
+
+    function medRender() {
+        var area = $('medArea');
+        if (!area) { return; }
+        var msg = '';
+        if (!H.ha().token) { msg = 'Add a long-lived access token to shell-config.js (see the README) to show Home Assistant\'s media.'; }
+        else if (!ha.connected && !med.loadedAt) { msg = ha.authFailed ? 'Home Assistant rejected the token.' : 'Connecting to Home Assistant...'; }
+        else if (med.error) { msg = med.error; }
+        else if (!med.loadedAt) { msg = 'Opening the folder...'; }
+        else if (!med.items.length) { msg = 'No photos, videos or folders here. Copy them to Home Assistant\'s media folder (the "media" folder on the Samba share).'; }
+        area.innerHTML = '<div id="medHead"><h3 id="medPath"></h3><div class="mact" id="medAct"></div></div>' +
+            '<div id="medGrid"><div id="medTrack"></div></div>' + (msg ? '<div class="empty">' + esc(msg) + '</div>' : '');
+        medRenderHead();
+        medRenderGrid();
+    }
+
+    function medChip(i, focused) {
+        var cls = 'mbtn chip' + (focused ? ' focused' : ''), inner;
+        if (i === 0) { cls += ' wide'; inner = MUS_ICON.play + '<span>Slideshow</span>'; }
+        else if (i === 1) { inner = cfg.medSecs + ' s'; }
+        else if (i === 2) { cls += cfg.medShuffle ? ' on' : ''; inner = cfg.medShuffle ? 'Shuffled' : 'In order'; }
+        else { cls += cfg.medVideos ? ' on' : ''; inner = cfg.medVideos ? 'Videos play' : 'Videos skipped'; }
+        return '<span class="' + cls + '">' + inner + '</span>';
+    }
+
+    function medRenderHead() {
+        var p = $('medPath');
+        if (!p) { return; }
+        var names = [], dirs = 0, photos = 0, videos = 0, count = [];
+        each(med.path.length ? med.path : [{ title: medRootTitle() }], function (x) { names.push(esc(x.title)); });
+        each(med.items, function (it) { if (it.kind === 'dir') { dirs++; } else if (it.kind === 'photo') { photos++; } else { videos++; } });
+        if (photos) { count.push(photos + (photos === 1 ? ' photo' : ' photos')); }
+        if (videos) { count.push(videos + (videos === 1 ? ' video' : ' videos')); }
+        if (dirs) { count.push(dirs + (dirs === 1 ? ' folder' : ' folders')); }
+        p.innerHTML = names.join(' <i>&rsaquo;</i> ') + (count.length ? '<span>' + count.join(', ') + '</span>' : '');
+        var on = medFocusOn() && med.f && med.f.z === 'act', html = '';
+        if (med.view.length) { for (var i = 0; i < 4; i++) { html += medChip(i, on && med.f.c === i); } }
+        $('medAct').innerHTML = html;
+    }
+
+    function medTileHtml(it, i, focused) {
+        var x = (i % MED_COLS) * MED_STEP_X, y = Math.floor(i / MED_COLS) * MED_ROW_H;
+        var thumb = it.kind === 'dir' ? '<div class="mthumb dir">' + MED_ICON.folder + '</div>' : '<div class="mthumb"></div>';
+        return '<div class="mtile ' + it.kind + (focused ? ' focused' : '') + '" data-id="' + medAttr(it.id) + '" style="transform:translate3d(' + x + 'px,' + y + 'px,0)">' +
+            thumb + '<div class="mname">' + esc(it.name) + '</div></div>';
+    }
+
+    // Only the rows near the screen are in the page, so a folder of thousands stays light.
+    function medRenderGrid() {
+        var tr = $('medTrack');
+        if (!tr) { return; }
+        var on = medFocusOn() && med.f && med.f.z === 'grid', html = '';
+        var from = Math.max(0, (med.top - 1) * MED_COLS), to = Math.min(med.items.length, (med.top + MED_ROWS_SEEN + 2) * MED_COLS);
+        for (var i = from; i < to; i++) { html += medTileHtml(med.items[i], i, on && med.f.i === i); }
+        tr.innerHTML = html;
+        tr.style.transform = 'translate3d(0,' + (-med.top * MED_ROW_H) + 'px,0)';
+        each(tr.children, function (el, k) {
+            var it = med.items[from + k];
+            if (it && it.kind !== 'dir') { medPaintThumb(el.firstChild, med.thumbs[it.id], it); }
+        });
+        var g = $('medGrid'), rows = Math.ceil(med.items.length / MED_COLS);
+        g.className = (med.top > 0 ? 'fade-t' : '') + (med.top + MED_ROWS_SEEN < rows ? ' fade-b' : '');
+        medQueueThumbs();
+    }
+
+    function medScroll() {
+        if (!med.f || med.f.z !== 'grid') { return false; }
+        var row = Math.floor(med.f.i / MED_COLS), top = med.top;
+        if (row < top) { top = row; }
+        if (row > top + MED_ROWS_SEEN - 1) { top = row - MED_ROWS_SEEN + 1; }
+        if (top === med.top) { return false; }
+        med.top = top;
+        return true;
+    }
+
+    function medFix() {
+        if (!med.f) { med.f = { z: med.items.length ? 'grid' : 'act', i: 0, c: 0 }; }
+        if (med.f.z === 'act' && !med.view.length) { med.f.z = 'grid'; }
+        if (med.f.z === 'grid') { med.f.i = Math.max(0, Math.min(med.items.length - 1, med.f.i)); }
+        med.f.c = Math.max(0, Math.min(3, med.f.c || 0));
+    }
+
+    function medApplyFocus() {
+        var on = medFocusOn();
+        if (!on && !med.focusShown) { return; }
+        med.focusShown = on;
+        if (med.f) { medFix(); }
+        medScroll();
+        medRenderHead();
+        medRenderGrid();
+    }
+
+    // ---------------------------------------------------- remote, on the page
+
+    function medMoveV(dir) {
+        var f = med.f;
+        if (f.z === 'act') {
+            if (dir < 0) { toTabs(); return; }
+            if (med.items.length) { f.z = 'grid'; f.i = Math.min(f.i, med.items.length - 1); }
+        } else {
+            var to = f.i + dir * MED_COLS;
+            if (to < 0) { if (med.view.length) { f.z = 'act'; } else { toTabs(); return; } }
+            else if (to < med.items.length) { f.i = to; }
+            else if (Math.floor(f.i / MED_COLS) < Math.floor((med.items.length - 1) / MED_COLS)) { f.i = med.items.length - 1; }
+        }
+        applyFocus();
+    }
+
+    function medMoveH(dir) {
+        var f = med.f;
+        if (f.z === 'act') {
+            var c = f.c + dir;
+            if (c < 0) { toEdge('l'); return; }
+            if (c > 3) { toEdge('r'); return; }
+            f.c = c;
+        } else {
+            var col = f.i % MED_COLS;
+            if (dir < 0 && col === 0) { toEdge('l'); return; }
+            if (dir > 0 && (col === MED_COLS - 1 || f.i === med.items.length - 1)) { toEdge('r'); return; }
+            f.i += dir;
+        }
+        applyFocus();
+    }
+
+    function medOk() {
+        var f = med.f;
+        if (f.z === 'act') {
+            if (f.c === 0) { medOpenView(0, true); }
+            else if (f.c === 1) { cfg.medSecs = MED_SECS[(MED_SECS.indexOf(cfg.medSecs) + 1) % MED_SECS.length]; save('medSecs'); medRenderHead(); }
+            else if (f.c === 2) { cfg.medShuffle = !cfg.medShuffle; save('medShuffle'); medRenderHead(); }
+            else { cfg.medVideos = !cfg.medVideos; save('medVideos'); medRenderHead(); }
+            return;
+        }
+        var it = med.items[f.i];
+        if (!it) { return; }
+        if (it.kind === 'dir') { medOpenDir(it); return; }
+        medOpenView(med.view.indexOf(it), false);
+    }
+
+    function onMedKey(k) {
+        if (!medHasFocus()) {
+            if (k === KEY.LEFT) { toEdge('l'); return true; }
+            if (k === KEY.RIGHT) { toEdge('r'); return true; }
+            if (k === KEY.UP) { toTabs(); return true; }
+            if (isBack(k)) { if (med.path.length > 1) { medUp(); } else { showPage(startPage()); } return true; }
+            return k === KEY.DOWN || k === KEY.ENTER;
+        }
+        medFix();
+        if (k === KEY.UP) { medMoveV(-1); }
+        else if (k === KEY.DOWN) { medMoveV(1); }
+        else if (k === KEY.LEFT) { medMoveH(-1); }
+        else if (k === KEY.RIGHT) { medMoveH(1); }
+        else if (k === KEY.ENTER) { medOk(); }
+        else if (k === KEY.PLAY || k === KEY.PLAYPAUSE || k === KEY.SPACE) {
+            var it = med.f.z === 'grid' ? med.items[med.f.i] : null;
+            if (med.view.length) { medOpenView(it && it.kind !== 'dir' ? med.view.indexOf(it) : 0, true); }
+        } else if (k === KEY.CH_UP || k === KEY.PAGE_UP || k === KEY.CH_DOWN || k === KEY.PAGE_DOWN) {
+            if (med.f.z !== 'grid' || !med.items.length) { return true; }
+            var d = k === KEY.CH_UP || k === KEY.PAGE_UP ? -1 : 1;
+            med.f.i = Math.max(0, Math.min(med.items.length - 1, med.f.i + d * MED_COLS * MED_ROWS_SEEN));
+            applyFocus();
+        } else if (isBack(k)) {
+            if (med.path.length > 1) { medUp(); } else { showPage(startPage()); }
+        } else { return false; }
+        return true;
+    }
+
+    // Play on the Media page runs the slideshow, not the music.
+    function medOwnsKey(k) { return mode === 'dock' && page === P_MED && tabFocus === null && (k === KEY.PLAY || k === KEY.PLAYPAUSE || k === KEY.SPACE); }
+
+    // ---------------------------------------------------- full screen
+
+    // med.v: { list (items of the folder, in slideshow order), i, slide, layer, tok, timer, infoTimer, awake }
+    function medOpenView(at, slide) {
+        var list = med.view.slice(0);
+        if (!list.length) { return; }
+        at = Math.max(0, at || 0);
+        var first = list[at];
+        if (slide && cfg.medShuffle) { list = musShuffled(list.length, at).map(function (n) { return med.view[n]; }); at = 0; }
+        if (slide && !cfg.medVideos) {
+            var photos = list.filter(function (it) { return it.kind === 'photo'; });
+            if (!photos.length) { toast('No photos in this folder for a slideshow', 3500); return; }
+            at = Math.max(0, photos.indexOf(first));
+            list = photos;
+        }
+        med.v = { list: list, i: at, slide: !!slide, layer: 0, tok: 0, timer: null, infoTimer: null, awake: null };
+        mode = 'media';
+        clearInterval(wallTimer);
+        wallTimer = null;
+        updateFx();
+        vpScreenSaver(false);
+        med.v.awake = setInterval(function () {         // no design update in the middle of the slideshow
+            try { var ev = document.createEvent('Event'); ev.initEvent('keydown', true, true); document.dispatchEvent(ev); } catch (e) { /* nothing */ }
+        }, 10000);
+        $('medView').hidden = false;
+        $('medA').className = $('medB').className = 'mvimg';
+        medShow(0);
+    }
+
+    function medCloseView() {
+        var v = med.v;
+        if (!v) { return; }
+        clearTimeout(v.timer);
+        clearTimeout(v.infoTimer);
+        clearInterval(v.awake);
+        v.tok++;
+        var cur = v.list[v.i];
+        med.v = null;
+        each([$('medA'), $('medB')], function (img) { img.onload = img.onerror = null; img.removeAttribute('src'); img.className = 'mvimg'; });
+        $('medView').hidden = true;
+        $('medCard').innerHTML = '';
+        vpScreenSaver(true);
+        mode = 'dock';
+        if (cur) { var at = med.items.indexOf(cur); if (at >= 0) { med.f = { z: 'grid', i: at, c: 0 }; } }
+        scheduleWalls();
+        updateFx();
+        applyFocus();
+    }
+
+    // dir: 0 the current one, 1 / -1 the next / previous (round the folder)
+    function medShow(dir) {
+        var v = med.v;
+        if (!v) { return; }
+        clearTimeout(v.timer);
+        v.i = (v.i + dir + v.list.length) % v.list.length;
+        var it = v.list[v.i], tok = ++v.tok;
+        medInfo(v.slide ? 2500 : 4000);
+        if (it.kind === 'video') {
+            medShowCard(it);
+            if (v.slide && cfg.medVideos) { v.timer = setTimeout(function () { if (tok === v.tok) { medPlayVideo(it); } }, 1200); }
+            return;
+        }
+        $('medCard').innerHTML = '';
+        $('medCard').className = '';
+        $('medView').className = 'busy';
+        medPhotoUrl(it).then(function (r) {
+            if (!med.v || tok !== v.tok) { return; }
+            var img = v.layer ? $('medA') : $('medB'), other = v.layer ? $('medB') : $('medA');
+            img.onload = function () {
+                img.onload = img.onerror = null;
+                if (!med.v || tok !== v.tok) { return; }
+                medFit(img, r.copy ? 0 : medTurnFor(r.info, img.naturalWidth, img.naturalHeight));
+                img.className = 'mvimg on';
+                other.className = 'mvimg';
+                v.layer = 1 - v.layer;
+                $('medView').className = '';
+                setTimeout(function () { if (med.v && tok === v.tok) { other.onload = other.onerror = null; other.removeAttribute('src'); } }, 900);
+                medPreload();
+                if (v.slide) { v.timer = setTimeout(function () { if (med.v && tok === v.tok) { medShow(1); } }, cfg.medSecs * 1000); }
+            };
+            img.onerror = function () {
+                img.onload = img.onerror = null;
+                if (!med.v || tok !== v.tok) { return; }
+                if (r.copy) { med.screenOk[it.id] = false; medShow(0); return; }       // no copy after all: the photo itself
+                $('medView').className = '';
+                medShowCard(it, 'This TV can\'t show this picture');
+                if (v.slide) { v.timer = setTimeout(function () { if (med.v && tok === v.tok) { medShow(1); } }, 1500); }
+            };
+            img.style.transform = '';
+            img.src = r.url;
+        }, function (e) {
+            if (!med.v || tok !== v.tok) { return; }
+            $('medView').className = '';
+            medShowCard(it, e.message);
+        });
+    }
+
+    // Home Assistant's full-screen copy when there is one, else the photo itself (turned by Haven).
+    function medPhotoUrl(it) {
+        var sid = medCopyId(it.id, 's');
+        if (sid && med.screenOk[it.id] !== false) {
+            return medResolve(sid).then(function (url) { return { url: url, copy: true, info: null }; }, function () {
+                med.screenOk[it.id] = false;
+                return medPhotoUrl(it);
+            });
+        }
+        return medResolve(it.id).then(function (url) {
+            return medOrientation(url, it.mime).then(function (info) { return { url: url, copy: false, info: info }; });
+        });
+    }
+
+    // Fit inside 1920x1080, turned if the photo says so.
+    function medFit(img, turn) {
+        var w = img.naturalWidth || 1, h = img.naturalHeight || 1, side = turn === 90 || turn === -90;
+        var s = Math.min(1920 / (side ? h : w), 1080 / (side ? w : h));   // as big as fits, small photos too
+        img.style.width = Math.round(w * s) + 'px';
+        img.style.height = Math.round(h * s) + 'px';
+        img.style.transform = 'translate(-50%,-50%)' + (turn ? ' rotate(' + turn + 'deg)' : '');
+    }
+
+    // The next photo of the slideshow (Home Assistant's copy only: an original is too big to hold twice).
+    function medPreload() {
+        var v = med.v;
+        if (!v || v.list.length < 2) { return; }
+        var n = v.list[(v.i + 1) % v.list.length], sid = n && n.kind === 'photo' ? medCopyId(n.id, 's') : '';
+        if (!sid || med.screenOk[n.id] === false) { return; }
+        medResolve(sid).then(function (url) {
+            var img = new Image();
+            img.onload = function () { img.onload = img.onerror = null; med.screenOk[n.id] = true; };
+            img.onerror = function () { img.onload = img.onerror = null; med.screenOk[n.id] = false; };
+            img.src = url;
+        }, function () { /* tried again when it's on */ });
+    }
+
+    function medShowCard(it, why) {
+        var t = med.thumbs[it.id], v = med.v;
+        $('medView').className = '';
+        each([$('medA'), $('medB')], function (img) { img.className = 'mvimg'; });
+        $('medCard').className = 'show' + (it.kind === 'video' ? ' video' : '');
+        $('medCard').innerHTML = '<div class="mcthumb"' + (t && t.state === 'ok' ? ' style="background-image:url(&quot;' + esc(t.url) + '&quot;)"' : '') + '>' +
+            (it.kind === 'video' ? '<i class="mplay">' + MED_ICON.play + '</i>' : MED_ICON.photo) + '</div>' +
+            '<div class="mcname">' + esc(it.name) + '</div>' +
+            '<div class="mcnote">' + esc(why || (v && v.slide && cfg.medVideos ? 'Starting...' : 'OK to play')) + '</div>';
+    }
+
+    // Plays in the Jellyfin player's screen; afterwards back here, and on with the slideshow.
+    function medPlayVideo(it) {
+        var v = med.v;
+        if (!v) { return; }
+        clearTimeout(v.timer);
+        var tok = ++v.tok;
+        medResolve(it.id).then(function (url) {
+            if (!med.v || tok !== v.tok) { return; }
+            $('medView').hidden = true;
+            vpOpenPlain(it.name, url, function (ended, failed) {
+                if (!med.v) { return; }
+                mode = 'media';
+                clearInterval(wallTimer);
+                wallTimer = null;
+                updateFx();
+                vpScreenSaver(false);
+                $('medView').hidden = false;
+                // the slideshow goes on after a video that ended or couldn't play; Back stops it
+                if (med.v.slide && (ended || failed)) { medShow(1); } else { med.v.slide = false; medShow(0); }
+            });
+        }, function (e) { medShowCard(it, e.message); });
+    }
+
+    function medInfo(ms) {
+        var v = med.v;
+        if (!v) { return; }
+        var it = v.list[v.i], here = med.path.length ? med.path[med.path.length - 1].title : medRootTitle();
+        $('medName').textContent = it.name;
+        $('medMeta').textContent = (v.i + 1) + ' / ' + v.list.length + '  ·  ' + here +
+            (v.slide ? '  ·  Slideshow, ' + cfg.medSecs + ' s' + (cfg.medShuffle ? ', shuffled' : '') : '');
+        $('medHint').textContent = v.slide ? 'OK or Play: pause  ·  Left / Right: previous / next  ·  Back: close'
+            : 'Left / Right: previous / next  ·  OK or Play: slideshow  ·  Back: close';
+        $('medInfo').className = 'show';
+        clearTimeout(v.infoTimer);
+        v.infoTimer = setTimeout(function () { if (med.v === v) { $('medInfo').className = ''; } }, ms || 4000);
+    }
+
+    function medToggleSlide() {
+        var v = med.v;
+        if (!v) { return; }
+        var it = v.list[v.i];
+        if (it.kind === 'video' && !v.slide) { medPlayVideo(it); return; }
+        v.slide = !v.slide;
+        clearTimeout(v.timer);
+        if (v.slide) { var tok = v.tok; v.timer = setTimeout(function () { if (med.v && tok === v.tok) { medShow(1); } }, cfg.medSecs * 1000); }
+        medInfo(2500);
+    }
+
+    function onMedViewKey(k) {
+        var v = med.v;
+        if (!v) { mode = 'dock'; return true; }
+        if (isBack(k) || k === KEY.EXIT || k === KEY.STOP) { medCloseView(); }
+        else if (k === KEY.LEFT || k === KEY.RW) { medShow(-1); }
+        else if (k === KEY.RIGHT || k === KEY.FF) { medShow(1); }
+        else if (k === KEY.ENTER) {
+            var it = v.list[v.i];
+            if (it.kind === 'video') { medPlayVideo(it); } else { medToggleSlide(); }
+        }
+        else if (k === KEY.PLAY || k === KEY.PAUSE || k === KEY.PLAYPAUSE || k === KEY.SPACE) {
+            if (k === KEY.PLAY && v.slide) { medInfo(2500); }
+            else if (k === KEY.PAUSE && !v.slide) { medInfo(2500); }
+            else { medToggleSlide(); }
+        }
+        else { medInfo(4000); }
+        return true;
+    }
+
+    function medStatus() {
+        return (screenOn(P_MED) ? 'shown' : 'hidden (Settings > Screens)') + ' · ' +
+            (med.script === true ? 'thumbnails from Home Assistant' : med.script === false ? 'thumbnails made by the TV (no haven_media_folder command on Home Assistant)'
+                : 'thumbnails: not asked yet') +
+            ' · ' + med.thumbOrder.length + ' made on the TV';
+    }
+
+    // For checking from a browser console or the tests; signed links stay inside.
+    window.HavenMedia = {
+        state: function () {
+            var v = med.v, it = v ? v.list[v.i] : null;
+            return { folder: med.path.length ? med.path[med.path.length - 1].title : '', items: med.items.length, view: med.view.length,
+                     focus: med.f, top: med.top, script: med.script, tvThumbs: med.thumbOrder.length, error: med.error,
+                     viewer: v ? { i: v.i, n: v.list.length, slide: v.slide, name: it.name, kind: it.kind } : null };
+        },
+        orientation: medOrientation, turnFor: medTurnFor, status: medStatus
+    };
+
     // ---------------------------------------------------- brightness
     //
     // CH + / CH - on a dimmable light: 10 % steps, down to 1 %, then off. The tile shows the
@@ -7301,6 +8099,7 @@
                 : p === P_LIB && !jfSignedIn() ? 'appears once you sign in to Jellyfin'
                 : p === P_HOME && !screenOn(p) ? 'hidden with its app dock'
                 : p === P_MUS ? 'songs from Home Assistant\'s media folder'
+                : p === P_MED ? 'photos and videos from Home Assistant\'s media folder'
                 : p === P_EN ? (en.known ? 'today\'s energy from Home Assistant' : 'appears once Home Assistant has an Energy dashboard') : '';
             html += '<li class="item' + (screenOn(p) ? ' checked' : '') + (scr.moving === p ? ' moving' : '') + (scr.row === i ? ' focused' : '') +
                 '" data-screen="' + PAGE_KEYS[p] + '"><span class="box"></span><span class="name">' + PAGE_NAMES[p] + '</span>' +
@@ -7551,6 +8350,7 @@
             ['Jellyfin', jfStatus()],
             ['Jellyfin player', vpStatus()],
             ['Music', musStatus()],
+            ['Media', medStatus()],
             ['Energy', enStatus()],
             ['Camera player', (H.get('camPlayer', null) ? H.get('camPlayer', null) + ' (worked last time)' : 'not used yet') +
                 (cam.lastError ? ' · last problem: ' + cam.lastError : '')]
@@ -7621,7 +8421,7 @@
             return;
         }
 
-        if (!trk.open && mode !== 'video' && mode !== 'camera' && mode !== 'editor' && mode !== 'jfinput' && musMediaKey(k)) {
+        if (!trk.open && mode !== 'video' && mode !== 'camera' && mode !== 'editor' && mode !== 'jfinput' && mode !== 'media' && !medOwnsKey(k) && musMediaKey(k)) {
             if (e.preventDefault) { e.preventDefault(); }
             return;
         }
@@ -7630,6 +8430,8 @@
             trkKey(k);
         } else if (mode === 'video') {
             onVideoKey(k);
+        } else if (mode === 'media') {
+            onMedViewKey(k);
         } else if (mode === 'camera') {
             if (isBack(k) || k === KEY.EXIT) { closeCamera(); }
             else if (k === KEY.LEFT) { switchCamera(-1); }
@@ -7683,6 +8485,7 @@
     function onVisibility() {
         if (document.hidden) {
             musHold('hidden');                     // first, so closing a camera or film doesn't restart it
+            if (med.v) { medCloseView(); }
             if (mode === 'camera') { closeCamera(); }
             if (mode === 'video') { vpClose(); }   // saves the resume point; the details view offers Resume
             clearInterval(wallTimer);

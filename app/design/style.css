@@ -2474,3 +2474,130 @@ html.saver #saverCap { display: block; animation: saverIn 1.2s ease; }
 #stage.sw .ctl.on .bar b { opacity: 0.85; }
 #stage.gc .ctl.on .st { opacity: 1; }
 #stage.gc .ctl.on .bar b { opacity: 0.9; }
+
+/* ---------------------------------------------------------- Media page */
+/* A gallery of Home Assistant's media folder: the folder and the slideshow chips at the top,
+   tiles below (only the rows near the screen exist), moved with a transform. */
+
+#medArea { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#medHead {
+    position: absolute;
+    left: 110px;
+    right: 110px;
+    top: 128px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+}
+#medHead h3 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--fg-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#medHead h3 i { font-style: normal; margin: 0 6px; }
+#medHead h3 span { margin-left: 14px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+#medGrid {
+    position: absolute;
+    left: 86px;
+    width: 1768px;
+    top: 200px;
+    height: 830px;
+    overflow: hidden;
+}
+#medGrid.fade-t { -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 100%); }
+#medGrid.fade-b { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 90%, transparent 100%); }
+#medGrid.fade-t.fade-b { -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 90%, transparent 100%); }
+#medTrack { position: absolute; left: 24px; top: 16px; width: 1720px; height: 0; transition: transform 0.2s ease-out; will-change: transform; }
+
+.mtile {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 268px;
+    transition: transform 0.15s ease-out;
+}
+.mthumb {
+    position: relative;
+    width: 268px;
+    height: 201px;
+    border-radius: calc(14px * var(--r));
+    background: var(--card-bg) center / cover no-repeat;
+    border: 1px solid var(--card-border);
+    box-sizing: border-box;
+    overflow: hidden;
+    color: var(--fg-dim);
+    transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
+}
+.mthumb .glyph { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; opacity: 0.7; }
+.mthumb.has { border-color: transparent; }
+.mthumb canvas { display: block; width: 100%; height: 100%; }
+.mthumb.busy { opacity: 0.6; }
+.mthumb.dir { background: var(--tile-bg); }
+.mthumb.dir .glyph { width: 96px; height: 96px; margin: -48px 0 0 -48px; opacity: 0.85; color: var(--fg); }
+.mplay {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 64px;
+    height: 64px;
+    margin: -32px 0 0 -32px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+}
+.mplay .glyph { position: absolute; left: 14px; top: 14px; width: 36px; height: 36px; margin: 0; opacity: 1; }
+.mname {
+    margin-top: 10px;
+    padding: 0 4px;
+    font-size: 19px;
+    color: var(--fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mtile.focused .mthumb { transform: scale(1.07); box-shadow: 0 0 0 4px var(--focus-bg), 0 16px 36px rgba(0, 0, 0, 0.4); }
+.mtile.focused .mname { font-weight: 600; }
+
+/* full screen: two pictures crossfade; Home Assistant's copies are already the right way up,
+   an original is turned by Haven (transform set in medFit) */
+#medView { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; color: #fff; z-index: 7; }
+.mvimg { position: absolute; left: 50%; top: 50%; opacity: 0; transition: opacity 0.8s ease; }
+.mvimg.on { opacity: 1; }
+#medSpin { display: none; position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px;
+    border: 5px solid rgba(255, 255, 255, 0.25); border-top-color: #fff; border-radius: 50%; box-sizing: border-box; animation: medSpin 0.9s linear infinite; }
+#medView.busy #medSpin { display: block; }
+@keyframes medSpin { to { transform: rotate(360deg); } }
+
+#medCard { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; text-align: center; }
+#medCard.show { display: block; }
+.mcthumb { position: relative; width: 640px; height: 360px; margin: 250px auto 0; border-radius: calc(18px * var(--r));
+    background: #1b1f27 center / cover no-repeat; color: rgba(255, 255, 255, 0.7); }
+.mcthumb .glyph { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px; }
+.mcthumb .mplay { width: 110px; height: 110px; margin: -55px 0 0 -55px; }
+.mcthumb .mplay .glyph { left: 26px; top: 26px; width: 58px; height: 58px; margin: 0; }
+.mcname { margin-top: 30px; font-size: 32px; font-weight: 600; }
+.mcnote { margin-top: 10px; font-size: 24px; color: rgba(255, 255, 255, 0.7); }
+
+#medInfo {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 70px 96px 46px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+    opacity: 0;
+    transition: opacity 0.4s ease;
+}
+#medInfo.show { opacity: 1; }
+#medName { font-size: 30px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#medMeta { margin-top: 6px; font-size: 22px; color: rgba(255, 255, 255, 0.78); }
+#medHint { margin-top: 14px; font-size: 19px; color: rgba(255, 255, 255, 0.6); }
