@@ -221,7 +221,7 @@
     // dockApps: app IDs in dock order; null = never chosen, so YouTube and Internet are used.
     var DEFAULTS = { interval: 60, saver: 0, source: 'both', motion: false, season: 'auto', wxStyle: 'a', jfConvert: 'audio', jfMaxRes: 'auto', jfLibrary: 'show', theme: 'dark', clock24: true,
         icons: 'simple', captions: true, focus: 0, widgets: null, dockApps: null, screens: null, screensOff: null,
-        musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home', medSecs: 5, medShuffle: false, medVideos: false };
+        musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home', medSecs: 5, medShuffle: false, medVideos: false, medMusic: false };
     var cfg = {};
     (function () {
         for (var k in DEFAULTS) { if (DEFAULTS.hasOwnProperty(k)) { cfg[k] = H.get(k, DEFAULTS[k]); } }
@@ -4304,6 +4304,7 @@
                 v.onended = function () { cb.ended(); };
                 v.onerror = function () { cb.error('this ' + (H.isTV ? 'TV' : 'browser') + ' can\'t play it (video error ' + (v.error ? v.error.code : '?') + ')'); };
                 v.onloadedmetadata = function () { if (o.start > 1) { try { v.currentTime = o.start; } catch (e) { /* from the start */ } } };
+                v.muted = !!o.muted;
                 v.src = url;
                 var p = v.play();
                 if (p && p.then) { p.then(null, function (e) { if (!e || e.name !== 'AbortError') { cb.error((e && (e.message || e.name)) || 'play refused'); } }); }
@@ -4322,6 +4323,7 @@
             stop: function () {
                 var v = $('vidVideo');
                 v.onwaiting = v.onplaying = v.onended = v.onerror = v.onloadedmetadata = null;
+                v.muted = false;
                 try { v.pause(); } catch (e) { /* not playing */ }
                 v.removeAttribute('src');
                 try { v.load(); } catch (e) { /* nothing loaded */ }
@@ -4333,14 +4335,17 @@
     function vpEngine() { return VP_ENGINES.avplay.ok() ? VP_ENGINES.avplay : VP_ENGINES.video; }
 
     // A video from Home Assistant's media folder (the Media page): played as it is, no Jellyfin
-    // (no formats to agree, no progress reports, no tracks to pick). done(ended) runs after it closes.
-    function vpOpenPlain(name, url, done) {
-        musHold('video');
+    // (no formats to agree, no progress reports, no tracks to pick). done(ended, failed) runs after
+    // it closes. o.under: the music keeps playing and the video is muted. Samsung's player can only
+    // mute the whole TV, so that video plays in the browser's video element; if it can't play
+    // there, the music pauses and Samsung's player takes it, sound and all.
+    function vpOpenPlain(name, url, o, done) {
+        if (!o.under) { musHold('video'); }
         vpStopEngine();
         vp.tok++;
         vp.item = { Name: name, Id: '', Chapters: [] };
         vp.streams = { audio: [], subs: [], video: null };
-        vp.plain = { done: done };
+        vp.plain = { done: done, under: !!o.under, r: null };
         vp.audio = 0;
         vp.sub = -1;
         vp.started = vp.paused = vp.burn = vp.triedConvert = vp.triedResume = false;
@@ -4361,7 +4366,24 @@
         vpShowOsd(0);
         vpScreenSaver(false);
         vpKeepAwake(true);
-        vpOpenEngine({ url: url, audio: 0, sub: -1, burn: false, method: 'DirectPlay', label: 'Home Assistant', mediaSourceId: '', playSessionId: '' }, 0);
+        vp.plain.r = { url: url, audio: 0, sub: -1, burn: false, method: 'DirectPlay', label: o.under ? 'Muted, music playing' : 'Home Assistant', mediaSourceId: '', playSessionId: '' };
+        vpOpenEngine(vp.plain.r, 0);
+    }
+
+    // Under the music: is the song still moving? A TV that can't play both lets one of them stall;
+    // then the music pauses for videos from here on (until Haven restarts) and this video gets its sound.
+    function vpWatchMusic() {
+        var a = $('musAudio'), was = a.currentTime || 0, tok = vp.tok;
+        setTimeout(function () {
+            if (!vp.plain || !vp.plain.under || tok !== vp.tok) { return; }
+            if (mus.playing && !mus.held && !a.paused && (a.currentTime || 0) > was + 0.5) { return; }
+            if (!mus.playing && !mus.held) { return; }                // the song ended or was paused meanwhile
+            med.musicClash = true;
+            toast('This TV can\'t play music and a video together: the music pauses for videos', 7000);
+            vp.plain.under = false;
+            musHold('video');
+            $('vidVideo').muted = false;
+        }, 3000);
     }
 
     // item: the full item (MediaSources, Chapters); opts: { start (s), audio, sub (indexes into libStreams lists, sub -1 = off) }
@@ -4424,6 +4446,7 @@
         vp.burn = r.burn;
         vp.ctx = vp.plain ? null : { itemId: vp.item.Id, mediaSourceId: r.mediaSourceId, playSessionId: r.playSessionId, method: r.method, label: r.label,
                    audioIndex: a ? a.Index : undefined, subIndex: s ? s.Index : -1 };
+        if (vp.plain && vp.plain.under) { eng = VP_ENGINES.video; }   // the one that can be muted
         vp.engine = eng;
         vp.started = false;
         vp.buffering = true;
@@ -4431,7 +4454,8 @@
         vpRenderStatic();
         vpClass();
         eng.open(r.url, { start: at, uhd: !!(v && v.Width > 1920 && jfUhd()),
-                          audioTrack: r.method === 'DirectPlay' && vp.streams.audio.length > 1 ? r.audio : -1 }, {
+                          audioTrack: r.method === 'DirectPlay' && vp.streams.audio.length > 1 ? r.audio : -1,
+                          muted: !!(vp.plain && vp.plain.under) }, {
             ready: function () { if (tok === vp.tok) { vpReady(); } },
             buffering: function (b) { if (tok === vp.tok) { vp.buffering = b; vpClass(); } },
             ended: function () { if (tok === vp.tok) { vpClose({ ended: true }); } },
@@ -4449,6 +4473,10 @@
         vpRemember('');
         if (vp.ctx) { jfReport('start', vp.ctx, vp.pos, false).then(null, function () { /* the next report retries */ }); }
         vp.lastReport = Date.now();
+        if (vp.plain && vp.plain.under) {
+            vpWatchMusic();
+            if (!med.toldMuted) { med.toldMuted = true; toast('Video muted: the music plays on', 3500); }
+        }
         if (!vp.tick) { vp.tick = setInterval(vpTick, 250); }
         vpLoadSubs();
         vpRenderStatic();
@@ -4463,6 +4491,14 @@
         vpRemember(msg);
         vpStopEngine();
         var retry = null;
+        if (vp.plain && vp.plain.under && !vp.started) {  // muted under the music didn't work: sound on, music paused
+            vp.plain.under = false;
+            musHold('video');
+            vp.note = 'This video needs the TV\'s own player, so the music pauses for it.';
+            vp.plain.r.label = 'Home Assistant';
+            vpOpenEngine(vp.plain.r, 0);
+            return;
+        }
         if (vp.plain) {                                   // nothing to convert it with: say so
             vpClose({ failed: true });
             toast((vp.started ? 'Playback stopped: ' : 'This TV can\'t play this video: ') + msg, 7000);
@@ -4530,7 +4566,12 @@
         updateFx();
         applyFocus();
         musUnhold('video', true);
-        if (plain) { if (plain.done) { plain.done(!!opts.ended, !!opts.failed); } return; }
+        if (plain) {
+            // a song that stopped underneath a muted video (before Haven noticed) starts again
+            if (plain.under && mus.active && mus.playing && !mus.held && $('musAudio').paused) { musStart(mus.pos); }
+            if (plain.done) { plain.done(!!opts.ended, !!opts.failed); }
+            return;
+        }
         if (report && item) {
             var after = function () { libAfterPlay(item, tracks); };
             report.then(after, after);
@@ -6506,6 +6547,7 @@
     var MED_COLS = 6, MED_TW = 268, MED_TH = 201, MED_STEP_X = 292, MED_ROW_H = 262, MED_VIEW_H = 830, MED_ROWS_SEEN = 3;
     var MED_THUMB_CAP = 150;           // thumbnails the TV made itself (small canvases), kept in memory
     var MED_SECS = [3, 5, 10, 15, 30];
+    var MED_CHIPS = 5;                 // Slideshow, seconds, order, videos, music
     var MED_ICON = {
         folder: '<svg class="glyph" viewBox="0 0 100 100"><path d="M14 30 H40 L48 38 H86 V74 H14 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/></svg>',
         photo: '<svg class="glyph" viewBox="0 0 100 100"><rect x="16" y="24" width="68" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="5"/><path d="M22 70 L42 48 L56 62 L64 54 L80 70" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><circle cx="66" cy="38" r="6" fill="currentColor"/></svg>',
@@ -6515,7 +6557,7 @@
     var med = {
         path: [], items: [], view: [], loadedAt: 0, loading: false, error: '', gen: 0, f: null, top: 0, focusShown: false,
         cameFrom: '', thumbs: {}, thumbOrder: [], queue: [], busy: 0, tvBusy: false, script: null, asked: {}, making: {},
-        urls: {}, screenOk: {}, v: null, autoTurn: null
+        urls: {}, screenOk: {}, v: null, autoTurn: null, musicClash: false, toldMuted: false
     };
 
     // ---------------------------------------------------- Home Assistant
@@ -6841,7 +6883,8 @@
         if (i === 0) { cls += ' wide'; inner = MUS_ICON.play + '<span>Slideshow</span>'; }
         else if (i === 1) { inner = cfg.medSecs + ' s'; }
         else if (i === 2) { cls += cfg.medShuffle ? ' on' : ''; inner = cfg.medShuffle ? 'Shuffled' : 'In order'; }
-        else { cls += cfg.medVideos ? ' on' : ''; inner = cfg.medVideos ? 'Videos play' : 'Videos skipped'; }
+        else if (i === 3) { cls += cfg.medVideos ? ' on' : ''; inner = cfg.medVideos ? 'Videos play' : 'Videos skipped'; }
+        else { cls += cfg.medMusic ? ' on' : ''; inner = cfg.medMusic ? 'Music plays on' : 'Music pauses'; }
         return '<span class="' + cls + '">' + inner + '</span>';
     }
 
@@ -6856,7 +6899,7 @@
         if (dirs) { count.push(dirs + (dirs === 1 ? ' folder' : ' folders')); }
         p.innerHTML = names.join(' <i>&rsaquo;</i> ') + (count.length ? '<span>' + count.join(', ') + '</span>' : '');
         var on = medFocusOn() && med.f && med.f.z === 'act', html = '';
-        if (med.view.length) { for (var i = 0; i < 4; i++) { html += medChip(i, on && med.f.c === i); } }
+        if (med.view.length) { for (var i = 0; i < MED_CHIPS; i++) { html += medChip(i, on && med.f.c === i); } }
         $('medAct').innerHTML = html;
     }
 
@@ -6899,7 +6942,7 @@
         if (!med.f) { med.f = { z: med.items.length ? 'grid' : 'act', i: 0, c: 0 }; }
         if (med.f.z === 'act' && !med.view.length) { med.f.z = 'grid'; }
         if (med.f.z === 'grid') { med.f.i = Math.max(0, Math.min(med.items.length - 1, med.f.i)); }
-        med.f.c = Math.max(0, Math.min(3, med.f.c || 0));
+        med.f.c = Math.max(0, Math.min(MED_CHIPS - 1, med.f.c || 0));
     }
 
     function medApplyFocus() {
@@ -6933,7 +6976,7 @@
         if (f.z === 'act') {
             var c = f.c + dir;
             if (c < 0) { toEdge('l'); return; }
-            if (c > 3) { toEdge('r'); return; }
+            if (c > MED_CHIPS - 1) { toEdge('r'); return; }
             f.c = c;
         } else {
             var col = f.i % MED_COLS;
@@ -6950,7 +6993,8 @@
             if (f.c === 0) { medOpenView(0, true); }
             else if (f.c === 1) { cfg.medSecs = MED_SECS[(MED_SECS.indexOf(cfg.medSecs) + 1) % MED_SECS.length]; save('medSecs'); medRenderHead(); }
             else if (f.c === 2) { cfg.medShuffle = !cfg.medShuffle; save('medShuffle'); medRenderHead(); }
-            else { cfg.medVideos = !cfg.medVideos; save('medVideos'); medRenderHead(); }
+            else if (f.c === 3) { cfg.medVideos = !cfg.medVideos; save('medVideos'); medRenderHead(); }
+            else { cfg.medMusic = !cfg.medMusic; save('medMusic'); medRenderHead(); }
             return;
         }
         var it = med.items[f.i];
@@ -7144,7 +7188,9 @@
         medResolve(it.id).then(function (url) {
             if (!med.v || tok !== v.tok) { return; }
             $('medView').hidden = true;
-            vpOpenPlain(it.name, url, function (ended, failed) {
+            // "Music plays on": while a song plays, the video goes without its sound
+            var under = cfg.medMusic && mus.active && mus.playing && !mus.held && !med.musicClash;
+            vpOpenPlain(it.name, url, { under: under }, function (ended, failed) {
                 if (!med.v) { return; }
                 mode = 'media';
                 clearInterval(wallTimer);
@@ -7204,6 +7250,7 @@
 
     function medStatus() {
         return (screenOn(P_MED) ? 'shown' : 'hidden (Settings > Screens)') + ' · ' +
+            (med.musicClash ? 'music pauses for videos (the TV couldn\'t play both) · ' : '') +
             (med.script === true ? 'thumbnails from Home Assistant' : med.script === false ? 'thumbnails made by the TV (no haven_media_folder command on Home Assistant)'
                 : 'thumbnails: not asked yet') +
             ' · ' + med.thumbOrder.length + ' made on the TV';

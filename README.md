@@ -674,15 +674,22 @@ It sits next to Library, which stays for Jellyfin.
   and the folder show for a few seconds after each move. Back returns to the grid, on the photo
   you were looking at.
 - **Slideshow:** OK or Play on a photo, the **Slideshow** button at the top of the page, or Play
-  on a tile in the grid. OK or Play pauses it. Next to the button, three chips set it up (each
+  on a tile in the grid. OK or Play pauses it. Next to the button, four chips set it up (each
   OK changes it; they're remembered):
   - **3, 5, 10, 15 or 30 s** per photo (5 to start with)
   - **In order** or **Shuffled**
   - **Videos skipped** or **Videos play**: each video plays to the end, then the slideshow
     carries on. A video the TV can't play is skipped.
+  - **Music pauses** or **Music plays on**: what a song from the Music page does while a video
+    plays (below).
 - **Videos** play in the same player as Library (Samsung's player: MP4 and MOV from phones,
   H.264 and HEVC). OK on a video's card plays it; when it ends you're back on its card.
-- **Music** from the Music page keeps playing during a slideshow and pauses while a video plays.
+- **Music** from the Music page keeps playing during a slideshow. While a video plays it pauses,
+  or with **Music plays on** it keeps going and the video is muted. Muted videos play in the
+  TV's browser player (Samsung's own player can only mute the whole TV). A video that only
+  Samsung's player can open gets its sound and the music pauses for it. A TV that can't keep a
+  song going under a video is noticed after a few seconds: Haven says so and pauses the music
+  for videos until it's restarted.
 - The TV's own screen saver and Haven's stay away while a photo or the slideshow is on screen.
 
 **Thumbnails.** Home Assistant has none for the media folder, so the Haven package makes them
