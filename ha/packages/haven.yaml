@@ -14,7 +14,7 @@
 # (Settings > Devices & services > Helpers) instead of typing it on the TV with the remote.
 
 shell_command:
-  haven_wallpapers: "python3 /config/haven/haven_wallpapers.py /media/Pictures /config/www/haven/wallpapers"
+  haven_wallpapers: "python3 /config/haven/haven_wallpapers.py /media/Wallpapers /config/www/haven/wallpapers"
   haven_media_folder: "python3 /config/haven/haven_media_thumbs.py /media --folder={{ folder | default('') }}"
   haven_media_all: "python3 /config/haven/haven_media_thumbs.py /media --all"
 
