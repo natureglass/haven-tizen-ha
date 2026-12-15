@@ -793,7 +793,6 @@
 html.saver #pages,
 html.saver #tabs,
 html.saver #haStatus,
-html.saver #musMini,
 html.saver #veil,
 html.saver #toast,
 html.saver #dots,
@@ -2165,12 +2164,15 @@ html.saver #saverCap { display: block; animation: saverIn 1.2s ease; }
 @keyframes eqbar { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
 
 /* the small player at the top left, on the other pages */
+/* the music indicator: bottom left, level with the page dots, on every screen and in the screen
+   saver. While it shows (html.musmini), Home's wallpaper name sits above it and the Library ends
+   40 px higher (libAreaH in design.js). */
 #musMini {
     position: absolute;
-    top: 46px;
+    bottom: 14px;
     left: 96px;
     max-width: 380px;
-    height: 54px;
+    height: 46px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -2186,7 +2188,9 @@ html.saver #saverCap { display: block; animation: saverIn 1.2s ease; }
 #musMiniText { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #musMini .mb { position: absolute; left: 20px; right: 20px; bottom: 6px; height: 3px; border-radius: calc(2px * var(--r)); background: var(--card-border); overflow: hidden; }
 #musMini .mb i { display: block; width: 0; height: 100%; background: var(--music); }
-#haStatus.show ~ #musMini { top: 104px; }   /* below "Home Assistant offline" */
+html.musmini #caption,
+html.musmini #saverCap { bottom: 84px; }
+html.musmini #libArea { height: 830px; }
 
 /* ---------------------------------------------------------- toast */
 
@@ -2224,7 +2228,7 @@ html.saver #saverCap { display: block; animation: saverIn 1.2s ease; }
 
 #enArea { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 .encard {
-    position: absolute; left: 250px; top: 132px; width: 1420px; height: 900px;
+    position: absolute; left: 250px; top: 132px; width: 1420px; height: 880px;   /* ends 1012: clear of the music indicator */
     background: var(--card-bg); border: 1px solid var(--card-border); border-radius: calc(36px * var(--r));
 }
 /* drawn at 88% inside the card, which leaves room around the labels and the note */

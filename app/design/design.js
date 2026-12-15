@@ -39,7 +39,7 @@
 
     var KEY = {
         LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13,
-        BACK: 10009, YELLOW: 405, IME_DONE: 65376, IME_CANCEL: 65385,
+        BACK: 10009, YELLOW: 405, BLUE: 406, B: 66, IME_DONE: 65376, IME_CANCEL: 65385,
         ESC: 27, BACKSPACE: 8, Y: 89, EXIT: 10182,
         CH_UP: 427, CH_DOWN: 428, PAGE_UP: 33, PAGE_DOWN: 34,  // CH +/- on the remote; Page Up/Down in preview
         PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412, SPACE: 32   // media keys; Space in preview
@@ -1729,10 +1729,18 @@
         else { saverArm(); }                    // busy (Settings, a film, a camera): wait another round
     }
 
+    // On demand (Blue on the remote): straight away, also with the setting Off or still wallpapers.
+    function saverNow() {
+        clearTimeout(saver.timer);
+        saver.timer = null;
+        saverShow(true);
+    }
+
     function saverShow(on) {
         saver.on = on;
         var root = document.documentElement;
         if (on) { root.classList.add('saver'); } else { root.classList.remove('saver'); }
+        musMini();
     }
 
     // ------------------------------------------------------------------ online photos
@@ -3315,6 +3323,8 @@
     var P_LIB = 4;
     var LIB_COLS = 7, LIB_CELL_W = 222, LIB_CELL_H = 388, LIB_WIDE_W = 422, LIB_PAGE = 60;
     var LIB_AREA_H = 870, LIB_STRIP_W = 1770;
+    // 40 px shorter while the music indicator shows in the bottom-left corner (see style.css)
+    function libAreaH() { return document.documentElement.classList.contains('musmini') ? LIB_AREA_H - 40 : LIB_AREA_H; }
     // The episode strip on a series page: card width, card + gap, and the visible window.
     // Its cards are wider than the library's posters, so it gets its own numbers.
     var LIB_EP_CARD_W = 300, LIB_EP_STEP = 322, LIB_EP_VIEW_W = 1740;
@@ -3552,7 +3562,7 @@
             return;
         }
         var first = Math.max(0, Math.floor((lib.scrollY - L.grid) / LIB_CELL_H) - 1);
-        var last = Math.floor((lib.scrollY + LIB_AREA_H - L.grid) / LIB_CELL_H) + 1;
+        var last = Math.floor((lib.scrollY + libAreaH() - L.grid) / LIB_CELL_H) + 1;
         var from = first * LIB_COLS, to = Math.min(Math.max(0, lib.total), (last + 1) * LIB_COLS);
         var keep = {}, i;
         each(grid.querySelectorAll('.lcard'), function (el) {
@@ -3613,7 +3623,7 @@
         else if (R.k === 'chips') { top = L.all; bottom = L.grid + LIB_CELL_H; }
         else { top = R.r === 0 ? L.all : L.grid + R.r * LIB_CELL_H - 20; bottom = L.grid + (R.r + 1) * LIB_CELL_H; }
         // a row that isn't fully visible is brought in with its top at the top: no half rows above it
-        if (top < lib.scrollY || bottom > lib.scrollY + LIB_AREA_H) { lib.scrollY = top; }
+        if (top < lib.scrollY || bottom > lib.scrollY + libAreaH()) { lib.scrollY = top; }
         lib.scrollY = Math.max(0, lib.scrollY);
         var track = $('libTrack');
         if (track) { track.style.transform = 'translate3d(0,' + (-lib.scrollY) + 'px,0)'; }
@@ -6485,8 +6495,10 @@
     function musMini() {
         var el = $('musMini');
         if (!el) { return; }
-        var t = musCur(), show = mus.active && !!t && page !== P_MUS;
+        var t = musCur(), show = mus.active && !!t && (page !== P_MUS || saver.on);   // the saver hides the Music page too
         el.hidden = !show;
+        // the corner it shares: Home's wallpaper name moves up and the Library ends higher meanwhile
+        if (show) { document.documentElement.classList.add('musmini'); } else { document.documentElement.classList.remove('musmini'); }
         if (!show) { return; }
         var inf = musInfo(t);
         el.className = mus.playing && !mus.buffering ? '' : 'still';
@@ -8500,6 +8512,8 @@
             handled = onScreensKey(k);
         } else if (k === KEY.YELLOW || k === KEY.Y) {
             if (mode === 'diag') { closeOverlays(); } else { openDiag(); }
+        } else if ((k === KEY.BLUE || k === KEY.B) && mode === 'dock' && !trk.open) {
+            saverNow();                          // Blue: the screen saver now, whatever its setting
         } else if (mode === 'dock') {
             handled = onPageKey(k);
         } else if (mode === 'settings') {
@@ -8561,6 +8575,7 @@
         pagesUpdate();
         buildDock();
         H.registerKey('ColorF2Yellow');
+        H.registerKey('ColorF3Blue');
         H.registerKey('ChannelUp');
         H.registerKey('ChannelDown');
         each(['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind'], function (n) { H.registerKey(n); });

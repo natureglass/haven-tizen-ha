@@ -114,7 +114,8 @@ the home screen.
 - **Music:** an optional page that plays the songs in Home Assistant's media folder
   (`/media/Music`) on the TV: Play all, Shuffle, Repeat, folders, the cover and names from the
   MP3 tags, and Resume after the TV was off. It keeps playing while you move between pages, a
-  small player at the top left shows the song, and the remote's media keys work everywhere.
+  small player at the bottom left shows the song (in the screen saver too), and the remote's
+  media keys work everywhere.
 - **Energy:** today's energy distribution from Home Assistant's Energy dashboard, drawn like
   its own card: solar, grid, battery (with its charge), gas and water around your home, with
   dots running along every flow, faster where more energy went. It appears by itself once Home
@@ -414,6 +415,7 @@ it again to reinstall the app.
 | Back | Close a panel or camera; in a Music subfolder, go up; on any other page, go back to the first screen (Home, unless you changed it) |
 | Play / Pause, Stop, Fast-forward, Rewind | Music on any page: pause or play, stop, next song, previous song |
 | Yellow | Installed apps and status (design source, HA connection, camera player) |
+| Blue | Screen saver now (any key brings the screen back) |
 | Red, within 6 s of opening | Safe mode: the built-in design |
 
 On a remote without CH keys, Page Up / Page Down do the same (handy in a browser preview).
@@ -765,15 +767,17 @@ How it behaves:
 ### Screen saver
 
 **Settings > Screen saver:** Off (the default), or after 5, 10, 15 or 30 minutes without a key
-press.
+press. **Blue** on the remote starts it straight away from any screen, whatever this setting
+says (B in a desktop browser).
 
 - Everything fades out except the wallpapers, the seasonal effects, the clock with the date,
-  and the wallpaper name or photo credit (if **Wallpaper names** is on). The wallpapers keep
+  the wallpaper name or photo credit (if **Wallpaper names** is on) and, while music plays,
+  the small player at the bottom left. The wallpapers keep
   changing at their usual pace, so it pairs well with [online photos](#online-photos).
 - Any key brings the screen back exactly as it was. That first key does nothing else, so OK
   can't open an app by accident.
-- It only works while the wallpapers change (**Change wallpaper** is not **Never**).
-  Otherwise the row says so.
+- Starting by itself needs changing wallpapers (**Change wallpaper** is not **Never**);
+  otherwise the row says so. Blue starts it anyway, with the wallpaper standing still.
 - It never starts over Settings or another panel, a film or a camera. Music keeps playing
   underneath.
 
