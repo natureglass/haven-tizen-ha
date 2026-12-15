@@ -2,7 +2,7 @@
 <widget xmlns="http://www.w3.org/ns/widgets"
         xmlns:tizen="http://tizen.org/ns/widgets"
         id="http://haven.home/tv"
-        version="1.0.0"
+        version="1.1.0"
         viewmodes="maximized">
     <tizen:application id="HavenHome1.Haven" package="HavenHome1" required_version="3.0"/>
     <tizen:profile name="tv-samsung"/>
