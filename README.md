@@ -4,8 +4,9 @@ A Home Assistant powered home screen for Samsung Tizen TVs. Pages you slide betw
 the remote: **Home** (your apps and up to 30 sensors), **Controls** (lights and switches by
 room, with dimming), **Weather** (the week ahead, in one of two styles), **Cameras** (up to 9
 live cameras in an adaptive grid), **Library** (your Jellyfin movies, with a player),
-**Music** (songs from Home Assistant's media folder, played by the TV) and **Energy** (today's
-energy distribution, animated like Home Assistant's own card). You pick which ones
+**Music** (songs from Home Assistant's media folder, played by the TV), **Media** (photos and
+videos from that folder, with a slideshow) and **Energy** (today's energy distribution,
+animated like Home Assistant's own card). You pick which ones
 show and in what order. Install it from the [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung)
 community catalog in a few minutes, or build it yourself with Tizen Studio. Copy a few files
 to Home Assistant and the design lives there too: change it on Home Assistant and the TV
@@ -37,7 +38,7 @@ updates itself.
 |---|---|
 | ![Library page](docs/screenshots/library.jpg) | ![Movie details](docs/screenshots/library-details.jpg) |
 
-| Playing a film | Audio and subtitles |
+| Playing a film, with subtitles | Audio and subtitles |
 |---|---|
 | ![Player](docs/screenshots/player.jpg) | ![Audio and subtitle picker](docs/screenshots/player-tracks.jpg) |
 
@@ -45,13 +46,29 @@ updates itself.
 |---|---|
 | ![Jellyfin settings](docs/screenshots/jellyfin.jpg) | ![Screens](docs/screenshots/screens.jpg) |
 
-| Music | The small player on the other pages |
+| Music | The small player at the bottom left of the other pages |
 |---|---|
-| ![Music page](docs/screenshots/music.jpg) | ![Mini player on Home](docs/screenshots/music-mini.jpg) |
+| ![Music page](docs/screenshots/music.jpg) | ![Small player on Home](docs/screenshots/music-mini.jpg) |
+
+| Media: photos and videos from Home Assistant's media folder | A photo full screen |
+|---|---|
+| ![Media page](docs/screenshots/media.jpg) | ![A photo full screen](docs/screenshots/media-photo.jpg) |
 
 | Energy: today's distribution, with moving dots on every flow | Energy in the light theme |
 |---|---|
 | ![Energy page](docs/screenshots/energy.jpg) | ![Energy page, light theme](docs/screenshots/energy-light.jpg) |
+
+| Screen saver: only the wallpaper, the clock and the music | Theme: Comic Book |
+|---|---|
+| ![Screen saver](docs/screenshots/screen-saver.jpg) | ![Comic Book theme](docs/screenshots/theme-comic.jpg) |
+
+| Theme: Geocities 98 | Theme: Night City |
+|---|---|
+| ![Geocities 98 theme](docs/screenshots/theme-geocities.jpg) | ![Night City theme](docs/screenshots/theme-nightcity.jpg) |
+
+| Theme: Woodtype | Theme: Slate |
+|---|---|
+| ![Woodtype theme](docs/screenshots/theme-woodtype.jpg) | ![Slate theme](docs/screenshots/theme-slate.jpg) |
 
 *Screenshots use sample data.*
 
