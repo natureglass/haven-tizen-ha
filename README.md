@@ -246,7 +246,8 @@ from this repository. Apps2Samsung signs it with a certificate it creates for yo
    account once, to create that TV's certificate.
 3. **Haven:** pick it from the community apps (category *Other*). Apps2Samsung asks for:
    - your **Home Assistant address**, such as `http://192.168.1.10:8123`: no path and no
-     slash at the end, Haven adds the rest;
+     slash at the end, Haven adds the rest. If Home Assistant has a certificate for a
+     domain, see [HTTPS and certificates](#https-and-certificates);
    - the **token** from step 1.
 
    It writes both into Haven, then installs and opens it.
@@ -850,6 +851,7 @@ reinstalling, so it becomes the new fallback.
 | Automation never fires | Trigger on the media_player entity; check History shows off then on |
 | "Home Assistant token rejected" at the top | Wrong token: in Apps2Samsung, install Haven again with the right one; with Tizen Studio, fix `haToken` in `shell-config.js` and reinstall |
 | Apps2Samsung: no widgets, "Home Assistant offline" | Check the address you entered (`http://<HA-IP>:8123`, the IP rather than `homeassistant.local`) and install again |
+| "Not connected" with an `https` address | The certificate must match the address you typed; see [HTTPS and certificates](#https-and-certificates) |
 | Apps2Samsung: installing Haven fails | Haven was installed with Tizen Studio before: uninstall it from the TV first (this deletes its settings), see setup step 2 |
 | Jellyfin: "No Jellyfin server answered" | Check the address and port (8096); the TV and the server must be on the same network |
 | Jellyfin: Quick Connect "turned off on this server" | Jellyfin Dashboard > Quick Connect > enable, or sign in with a password |
@@ -864,6 +866,34 @@ reinstalling, so it becomes the new fallback.
 | Player: long wait at the start of a converted title | The server is converting; on a Pi keep *Server conversion* on *Audio only* |
 | Player: picture subtitles say they need video conversion | They're images (PGS, DVD) and must be burned in; pick a text track, or allow *Audio and video* |
 | A camera shows only snapshots | Yellow panel shows why; use the camera's H.264 sub-stream |
+
+### HTTPS and certificates
+
+If Home Assistant has a certificate for a domain (Let's Encrypt, DuckDNS), Haven can't
+connect to it by IP: the certificate doesn't match the IP, and the TV refuses the connection
+before Haven sees it. Tizen has no way for an app to skip that check, and skipping it would
+expose the token on your network. Two setups work:
+
+1. **Use the domain in Haven.** Enter `https://your.domain:PORT` as the address in
+   Apps2Samsung, or on the TV in Settings > Home Assistant address. Without a port, an
+   `https` address uses 443. The TV must reach your own domain from inside your network
+   (NAT loopback, or hairpin NAT, on the router). Most routers do this; if Haven stays
+   *Not connected* with the domain, yours probably doesn't. Haven then also needs the
+   internet to reach Home Assistant.
+2. **HTTPS outside, plain HTTP at home.** Take `ssl_certificate` and `ssl_key` out of the
+   `http:` section of `configuration.yaml`, and let the *NGINX Home Assistant SSL proxy*
+   add-on serve the certificate instead:
+
+   ```yaml
+   http:
+     use_x_forwarded_for: true
+     trusted_proxies:
+       - 172.30.33.0/24
+   ```
+
+   Point the router's port forward at the NGINX add-on (443) instead of 8123. Remote access
+   stays on `https://your.domain`, and Haven uses `http://<HA-IP>:8123` at home, also when
+   the internet is down.
 
 ## Security notes
 

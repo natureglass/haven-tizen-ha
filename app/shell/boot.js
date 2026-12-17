@@ -15,7 +15,7 @@
 (function () {
     'use strict';
 
-    var SHELL_VERSION = '1.1.0';
+    var SHELL_VERSION = '1.1.1';
     var CFG = window.HAVEN_SHELL_CONFIG || {};
     var IS_TV = typeof window.tizen !== 'undefined' && !!window.tizen.application;
     var START_TIMEOUT_MS = 8000;
@@ -214,10 +214,11 @@
         var b = (input || '').replace(/^\s+|\s+$/g, '');
         if (!b) { return ''; }
         if (!/^https?:\/\//i.test(b)) { b = 'http://' + b; }
-        // a bare address like 192.168.1.10 or 192.168.1.10:8123 gets the default port and folder
+        // a bare address like 192.168.1.10 or 192.168.1.10:8123 gets the default port and folder;
+        // an https address without a port stays on 443 (a domain behind a proxy or Nabu Casa)
         if (/^https?:\/\/[^\/]+\/?$/i.test(b)) {
             b = b.replace(/\/$/, '');
-            if (!/:\d+$/.test(b)) { b += ':8123'; }
+            if (/^http:/i.test(b) && !/:\d+$/.test(b)) { b += ':8123'; }
             b += '/local/haven/';
         }
         if (b.charAt(b.length - 1) !== '/') { b += '/'; }
