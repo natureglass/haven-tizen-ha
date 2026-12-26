@@ -10,6 +10,10 @@
 # haven_media_folder); "Haven: make all media thumbnails" prepares every folder ahead. They are
 # kept in /media/.haven, which Home Assistant's media browser hides.
 #
+# TV backlight: while a film or video plays, the TV asks for the colours along its edges
+# (shell_command haven_backlight, needs /config/haven/haven_backlight.py). /media and /share are
+# the folders films may be in; add another one there if yours are somewhere else.
+#
 # Online photos from Pexels: paste your Pexels key into the "Haven Pexels key" helper below
 # (Settings > Devices & services > Helpers) instead of typing it on the TV with the remote.
 
@@ -17,6 +21,7 @@ shell_command:
   haven_wallpapers: "python3 /config/haven/haven_wallpapers.py /media/Wallpapers /config/www/haven/wallpapers"
   haven_media_folder: "python3 /config/haven/haven_media_thumbs.py /media --folder={{ folder | default('') }}"
   haven_media_all: "python3 /config/haven/haven_media_thumbs.py /media --all"
+  haven_backlight: "python3 /config/haven/haven_backlight.py /config/www/haven/backlight /media /share --at={{ at | default(0) }} --file={{ file | default('') }}"
 
 script:
   haven_wallpapers_now:

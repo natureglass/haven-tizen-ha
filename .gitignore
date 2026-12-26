@@ -12,6 +12,8 @@ app/.sign/
 # Generated on Home Assistant from your own pictures
 ha/www/haven/wallpapers/*
 !ha/www/haven/wallpapers/list.json
+# and the edge colours of films, for the TV backlight
+ha/www/haven/backlight/
 
 # Tooling
 __pycache__/

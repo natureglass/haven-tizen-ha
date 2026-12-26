@@ -15,7 +15,7 @@
 (function () {
     'use strict';
 
-    var SHELL_VERSION = '1.1.1';
+    var SHELL_VERSION = '1.2.0';
     var CFG = window.HAVEN_SHELL_CONFIG || {};
     var IS_TV = typeof window.tizen !== 'undefined' && !!window.tizen.application;
     var START_TIMEOUT_MS = 8000;

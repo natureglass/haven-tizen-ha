@@ -1534,6 +1534,41 @@ html.saver #saverCap { display: block; animation: saverIn 1.2s ease; }
 #settingsRows li.focused .value:before,
 #settingsRows li.focused .value:after { opacity: 0.6; }
 
+/* ---------------------------------------------------------- TV backlight (Settings > TV backlight) */
+
+#blp .panel { width: 1500px; padding-top: 30px; padding-bottom: 22px; }
+#blp h2 { margin-bottom: 14px; }
+#blState { margin-left: 24px; font-size: 24px; font-weight: 400; color: var(--panel-dim); }
+.blcols { display: flex; }
+.blcols > ul, .blright { flex: 1; width: 0; }
+.blright { margin-left: 28px; }
+.blcols h3 { margin: 14px 0 8px 2px; font-size: 18px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; opacity: 0.78; }
+.blcols h3:first-child { margin-top: 0; }
+.blcols li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+    height: 54px;
+    margin-bottom: 8px;
+    padding: 0 22px;
+    border-radius: calc(14px * var(--r));
+    background: rgba(127, 127, 127, 0.14);
+    font-size: 23px;
+}
+.blcols li .label { flex: none; opacity: 0.75; }
+.blcols li .value { display: flex; align-items: center; margin-left: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.blcols li .value:before { content: "\2039"; margin-right: 12px; opacity: 0; }
+.blcols li .value:after { content: "\203A"; margin-left: 12px; opacity: 0; }
+.blcols li.focused { background: var(--focus-bg); color: var(--focus-fg); box-shadow: 0 0 0 3px var(--panel-bg), 0 0 0 6px var(--focus-bg); }
+.blcols li.focused .label { opacity: 0.85; }
+.blcols li.focused .value:before, .blcols li.focused .value:after { opacity: 0.6; }
+.blcols li .value.action:before, .blcols li .value.action:after { opacity: 0; }
+.blsw { width: 26px; height: 26px; margin-right: 12px; border-radius: 50%; border: 2px solid rgba(127, 127, 127, 0.7); box-sizing: border-box; }
+#blCanvas { display: block; width: 640px; height: 270px; margin: 14px auto 0; border-radius: calc(14px * var(--r)); }
+#blp #blNote { min-height: 32px; margin: 10px 0 0; }
+#blp #blHint { margin-top: 8px; }
+
 /* widget picker */
 
 .picklist {
@@ -2388,6 +2423,7 @@ html.musmini #libArea { height: 830px; }
 #stage.sw .wday.focused,
 #stage.sw .camtile.focused { box-shadow: 0 0 0 4px #ffffff, 0 0 0 8px #0ab9e6, 0 8px 20px rgba(0, 0, 0, 0.2); }
 #stage.sw .tile.focused .face { box-shadow: 0 0 0 4px #ffffff, 0 0 0 8px #0ab9e6, 0 10px 24px rgba(0, 0, 0, 0.28); }
+#stage.sw .blcols li.focused,
 #stage.sw #settingsRows li.focused { box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px #0ab9e6, 0 6px 16px rgba(0, 0, 0, 0.18); }
 #stage.sw .lchip.focused,
 #stage.sw #libDetail .btn.focused { box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px #0ab9e6, 0 6px 16px rgba(0, 0, 0, 0.18); }

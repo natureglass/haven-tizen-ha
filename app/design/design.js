@@ -204,6 +204,7 @@
         { sec: 'Clock and weather', key: 'clock24', label: 'Clock', options: [[true, '24-hour'], [false, '12-hour']] },
         { key: 'wxStyle', label: 'Weather style', options: [['a', 'Today and week'], ['b', 'Next 24 hours and week']] },
         { sec: 'Look', key: 'theme', label: 'Theme', options: [] },     // filled in by themeOptions()
+        { key: '_backlight', label: 'TV backlight', action: 'backlight' },
         { key: 'icons', label: 'Tile icons', options: [['simple', 'Simple'], ['original', 'App icons']] },
         { sec: 'Screens and dock', key: '_screens', label: 'Screens', action: 'screens' },
         { key: '_apps', label: 'Apps in the dock', action: 'apps' },
@@ -221,7 +222,9 @@
     // dockApps: app IDs in dock order; null = never chosen, so YouTube and Internet are used.
     var DEFAULTS = { interval: 60, saver: 0, source: 'both', motion: false, season: 'auto', wxStyle: 'a', jfConvert: 'audio', jfMaxRes: 'auto', jfLibrary: 'show', theme: 'dark', clock24: true,
         icons: 'simple', captions: true, focus: 0, widgets: null, dockApps: null, screens: null, screensOff: null,
-        musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home', medSecs: 5, medShuffle: false, medVideos: false, medMusic: false };
+        musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home', medSecs: 5, medShuffle: false, medVideos: false, medMusic: false,
+        bl: false, blHost: '', blBri: 60, blSmooth: 'normal', blFilm: 'follow', blRest: 'follow', blApps: 'off', blHue: 28, blSat: 60,
+        blSize: 55, blDens: 60, blTop: 68, blSide: 36, blBottom: 68, blFirst: 'bl', blDir: 'cw' };
     var cfg = {};
     (function () {
         for (var k in DEFAULTS) { if (DEFAULTS.hasOwnProperty(k)) { cfg[k] = H.get(k, DEFAULTS[k]); } }
@@ -346,6 +349,10 @@
                 '<p class="hint left" id="editHint">The IP is enough, for example 192.168.1.10. Haven adds :8123/local/haven/ itself.</p>' +
                 '<input id="addr" type="text" autocomplete="off" spellcheck="false">' +
                 '<p class="hint">OK or Done to save &middot; Back to cancel</p></div></section>' +
+            '<section id="blp" class="overlay" hidden><div class="panel">' +
+                '<h2>TV backlight<span id="blState"></span></h2>' +
+                '<div class="blcols"><ul id="blLeft"></ul><div class="blright"><ul id="blRows"></ul><canvas id="blCanvas" width="640" height="270"></canvas></div></div>' +
+                '<p class="hint left" id="blNote"></p><p class="hint" id="blHint"></p></div></section>' +
             '<section id="jf" class="overlay" hidden><div class="panel jfpanel" id="jfPanel"></div></section>' +
             '<section id="diag" class="overlay" hidden><div class="panel wide">' +
                 '<h2>Installed apps and status</h2><div id="diagStatus"></div><ul id="diagList"></ul>' +
@@ -4201,7 +4208,7 @@
     // are burned in by the server (a video conversion). Progress goes to Jellyfin every 10 s, on
     // pause, seek and stop, so Resume is current here and in every other Jellyfin app.
 
-    var vp = { plain: null, item: null, streams: null, ctx: null, engine: null, tok: 0, started: false, paused: false, buffering: false,
+    var vp = { plain: null, source: null, item: null, streams: null, ctx: null, engine: null, tok: 0, started: false, paused: false, buffering: false,
                osd: false, pos: 0, at: 0, dur: 0, audio: 0, sub: -1, burn: false, subs: null, subKey: '', subTok: 0, subHtml: '',
                seek: null, seeking: false, seekTimer: null, seekN: 0, seekAt: 0, osdTimer: null, tick: null, awake: null,
                lastReport: 0, lastSec: -1, note: '', triedConvert: false, triedResume: false, tip: '' };
@@ -4355,7 +4362,7 @@
         vp.tok++;
         vp.item = { Name: name, Id: '', Chapters: [] };
         vp.streams = { audio: [], subs: [], video: null };
-        vp.plain = { done: done, under: !!o.under, r: null };
+        vp.plain = { done: done, under: !!o.under, r: null, file: o.file || '' };
         vp.audio = 0;
         vp.sub = -1;
         vp.started = vp.paused = vp.burn = vp.triedConvert = vp.triedResume = false;
@@ -4454,6 +4461,7 @@
         vp.audio = r.audio;
         vp.sub = r.sub;
         vp.burn = r.burn;
+        vp.source = r.source || null;                                // the backlight reads the file it names
         vp.ctx = vp.plain ? null : { itemId: vp.item.Id, mediaSourceId: r.mediaSourceId, playSessionId: r.playSessionId, method: r.method, label: r.label,
                    audioIndex: a ? a.Index : undefined, subIndex: s ? s.Index : -1 };
         if (vp.plain && vp.plain.under) { eng = VP_ENGINES.video; }   // the one that can be muted
@@ -7202,7 +7210,8 @@
             $('medView').hidden = true;
             // "Music plays on": while a song plays, the video goes without its sound
             var under = cfg.medMusic && mus.active && mus.playing && !mus.held && !med.musicClash;
-            vpOpenPlain(it.name, url, { under: under }, function (ended, failed) {
+            var at = medSplit(it.id);
+            vpOpenPlain(it.name, url, { under: under, file: at && at.dir === 'local' ? at.rel : '' }, function (ended, failed) {
                 if (!med.v) { return; }
                 mode = 'media';
                 clearInterval(wallTimer);
@@ -8202,9 +8211,824 @@
         return true;
     }
 
+    // ------------------------------------------------------------------ TV backlight
+    //
+    // An addressable LED strip behind the TV that follows what is on screen. Haven talks to its
+    // controller directly: an ESP32 with esp32/haven_backlight, or WLED 16 or newer, both over a
+    // WebSocket (ws://<address>/ws) with DDP packets, some 12 times a second while colours move.
+    //
+    // Everything is first reduced to a ring of 50 zones along the edge of the picture (sRGB):
+    //   0-15 top (left to right), 16-24 right (top to bottom), 25-40 bottom (left to right),
+    //   41-49 left (top to bottom)
+    // then spread over however many LEDs there are. Where the ring comes from:
+    //   films, videos   haven_backlight.py on Home Assistant reads the file a few minutes ahead (the
+    //                   TV's own player doesn't let an app see its picture); for Jellyfin titles it can't
+    //                   reach, Jellyfin's trickplay pictures; else the colours of the cover
+    //   photos, wallpapers   the picture itself, read small
+    //   my colour       Settings > TV backlight
+
+    var BL_T = 16, BL_S = 9, BL_Z = 50, BL_W = 64, BL_H = 36, BL_DEEP_Y = 6, BL_DEEP_X = 8, BL_DARK = 24;
+    var BL_MAX = 600, BL_CHUNK = 460;              // LEDs in all; LEDs per message (WLED takes 1428 bytes)
+    var BL_TICK = 80, BL_IDLE = 400, BL_ALIVE = 1000;   // ms: colours moving, nothing moving, resend at least
+    var BL_LEAD = 0.15;                            // s: films are read slightly ahead, for the way to the strip
+    var BL_HOLD = 240;                             // minutes "Other apps" keeps My colour on
+    var BL_WALLS = {                               // the built-in wallpapers, worked out beforehand
+        'img/wall-01.jpg': '212d48232f4c26314f2934532c3857323d5b394361424a674a516c5056705157704e546d474e673d455f343c572c344f29324b454b6963658791849daa94a3827997524e6d1d1f340c0e19' +
+            '1315241214221315251315251416271517281315251113230f12200f12200e111f1114231315241012201012200f111e1d2944313b5c474c756c64849c8290897f9c534e6e22243a0e0f1b',
+        'img/wall-02.jpg': '1d3a5426445f30506b3959763e5f7c3c5d7b3456752b4d6c2345631d3f5d193b5918395617375416355115334e14304a112c451e4260305c7f7296b073899e2a404e1d33432a3d4b15242f' +
+            '212e3924313c1a2e3c192f3e1a30401a3041193040182f3f172e3e22344227364221323f1b2e3c15293822303b1527341e39522d516f4a7393adbfcd657a8f2a404f1d34442739471d2933',
+        'img/wall-03.jpg': 'a3aea9b0bbb6bdc9c2cad6ced7e3d9e2eee4ebf6eceff9f0eff9f0ebf6ece2eee4d7e3d9cad6cebdc9c2afbcb6a3afa9a7b3adafbcb6b1c0b9afc0b898aba46c827c4f615c283432242b2a' +
+            '202827283230202927212a28212a29242d2b2a3533232c2b2d3735242d2c27312f2c3634222b29212a28242d2b202827a7b2adafbcb5b1c0b9aec0b8a3b5ae738882475a562b3835252c2b',
+        'img/wall-04.jpg': '1a29401f2a48222f4f243556273f60254562245065215463184b5016474a154345143c4015333d16283a1a263f1f274612182e284b672290841a6a6007182a091e2f0a212f102029070c0f' +
+            '090f130a1014070d100b1217090f13080f130b13170c151a0c141a0c151b0d161c0b13180c141a0a10140c151a0a111512192d2c566f259d8d134e4d07182a091f2f0a212f17262f05090c',
+        'img/wall-05.jpg': '4b64814e6887516d8c54709156739457759758769959779a59779a5a789a5c799a5e79995d7897597391526c8a4c6682446284727e8ba79b91dcb994f5d19daa7a54764e334d3522261910' +
+            '3222163323163021152f20142f1f143422163a2719422d1d3c291a3524173322163926183524173323162f20153021154260836c7787978d87c2a384d2a67b936140775034533924281b11',
+        'img/wall-06.jpg': '2421412622442824472b26492f284c332d503930543c33563c3356393054342c502e294c2b2649282447262244242141201e3e362b514f38648c5569d07d6c5f5a6a252f4c161d310a0e1b' +
+            '0c111f0d12210f1423101525121727151929171b2a181c2b191c2b171b2a151a291217271015250f14230d12210c111f201e3e362b514f38648c5469aa6461333b5c252f4c161d310a0e1b'
+    };
+    var BL_PRESETS = [['Warm white', 28, 60], ['Soft white', 30, 30], ['White', 0, 0], ['Red', 0, 100], ['Orange', 20, 100],
+        ['Amber', 35, 100], ['Yellow', 55, 100], ['Green', 120, 100], ['Teal', 165, 100], ['Cyan', 185, 100], ['Blue', 225, 100],
+        ['Indigo', 255, 100], ['Purple', 280, 100], ['Magenta', 305, 100], ['Pink', 330, 70]];
+    var BL_SIZES = [24, 27, 32, 40, 42, 43, 48, 49, 50, 55, 58, 60, 65, 70, 75, 77, 83, 85, 98, 100];
+
+    var bl = { ws: null, open: false, info: null, status: '', retry: 2000, retryTimer: null, openedAt: 0, clearAt: 0,
+               timer: null, at: 0, cur: null, sent: null, sentAt: 0, frames: 0, sig: '', leds: null, lut: null, lutSig: '',
+               still: null, stills: {}, stillKeys: [], film: null, script: null, row: 1, out: null, from: '' };
+
+    function blNum(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    // ---------------------------------------------------- the strip
+
+    // Haven's guess for a strip 4 cm in from the edges, from the TV's size and the LEDs per metre
+    function blCount() {
+        var cm = cfg.blSize * 2.54, w = cm * 0.8716 - 8, h = cm * 0.4903 - 8, bottom = cfg.blBottom;
+        cfg.blTop = Math.max(1, Math.floor(w / 100 * cfg.blDens + 0.0001));
+        cfg.blSide = Math.max(1, Math.floor(h / 100 * cfg.blDens + 0.0001));
+        cfg.blBottom = bottom ? cfg.blTop : 0;
+        blFit();
+    }
+
+    function blTotal() { return cfg.blTop + 2 * cfg.blSide + cfg.blBottom; }
+
+    // A total alone: divided over the edges of a 16:9 screen (three edges when the bottom has none)
+    function blSpread(total) {
+        var three = !cfg.blBottom;
+        total = blNum(Math.round(total), 4, BL_MAX);
+        cfg.blSide = Math.max(1, Math.round(total * 9 / (three ? 34 : 50)));
+        var rest = total - 2 * cfg.blSide;
+        cfg.blTop = three ? rest : Math.ceil(rest / 2);
+        cfg.blBottom = three ? 0 : Math.floor(rest / 2);
+    }
+
+    function blFit() { if (blTotal() > BL_MAX) { blSpread(BL_MAX); } }
+
+    function blSaveCounts() { each(['blSize', 'blDens', 'blTop', 'blSide', 'blBottom'], save); }
+
+    // Every LED in strip order: { s: side (0 top, 1 right, 2 bottom, 3 left), i: place on that side
+    // (left to right, or top to bottom), n: LEDs on that side }. Seen from the front.
+    function blLeds() {
+        var sig = [cfg.blTop, cfg.blSide, cfg.blBottom, cfg.blFirst, cfg.blDir].join();
+        if (bl.leds && bl.sig === sig) { return bl.leds; }
+        var ring = [], i, at = { tl: 0, tr: 1, br: 2, bl: 3 }[cfg.blFirst] || 0, sides = [], n;
+        // clockwise from the top left corner
+        n = cfg.blTop; for (i = 0, sides[0] = []; i < n; i++) { sides[0].push({ s: 0, i: i, n: n }); }
+        n = cfg.blSide; for (i = 0, sides[1] = []; i < n; i++) { sides[1].push({ s: 1, i: i, n: n }); }
+        n = cfg.blBottom; for (i = n - 1, sides[2] = []; i >= 0; i--) { sides[2].push({ s: 2, i: i, n: n }); }
+        n = cfg.blSide; for (i = n - 1, sides[3] = []; i >= 0; i--) { sides[3].push({ s: 3, i: i, n: n }); }
+        for (i = 0; i < 4; i++) { ring = ring.concat(sides[(at + i) % 4]); }   // starts at the chosen corner
+        if (cfg.blDir === 'ccw') { ring.reverse(); }                           // the same corner, the other way round
+        bl.sig = sig;
+        bl.leds = ring;
+        return ring;
+    }
+
+    // The part of a ring next to one LED: an average when an LED covers several zones, else a blend of two
+    function blAt(ring, led, out) {
+        var first = [0, BL_T, BL_T + BL_S, 2 * BL_T + BL_S][led.s], nz = led.s % 2 ? BL_S : BL_T, c, z;
+        if (led.n < nz) {
+            var a = led.i * nz / led.n, b = (led.i + 1) * nz / led.n;
+            for (c = 0; c < 3; c++) {
+                var sum = 0;
+                for (z = Math.floor(a); z < b && z < nz; z++) { sum += ring[(first + z) * 3 + c] * (Math.min(b, z + 1) - Math.max(a, z)); }
+                out[c] = sum / (b - a);
+            }
+            return;
+        }
+        var p = blNum((led.i + 0.5) * nz / led.n - 0.5, 0, nz - 1), z0 = Math.floor(p), z1 = Math.min(nz - 1, z0 + 1), f = p - z0;
+        for (c = 0; c < 3; c++) { out[c] = ring[(first + z0) * 3 + c] * (1 - f) + ring[(first + z1) * 3 + c] * f; }
+    }
+
+    function blHsv(h, s) {
+        s /= 100;
+        function f(n) { var k = (n + h / 60) % 6; return Math.round(255 * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)))); }
+        return [f(5), f(3), f(1)];
+    }
+
+    function blFlat(rgb) { var r = [], i; for (i = 0; i < BL_Z; i++) { r.push(rgb[0], rgb[1], rgb[2]); } return r; }
+    function blMine() { return blFlat(blHsv(cfg.blHue, cfg.blSat)); }
+
+    // ---------------------------------------------------- the connection
+
+    // What was typed -> host or host:port ('' when it can't be an address)
+    function blHost(v) {
+        v = String(v || '').replace(/\s+/g, '').replace(/^(https?|wss?):\/\//i, '').replace(/\/.*$/, '');
+        return /^[a-z0-9]([a-z0-9.\-]*[a-z0-9])?(:\d{1,5})?$/i.test(v) ? v : '';
+    }
+
+    function blConnect() {
+        clearTimeout(bl.retryTimer);
+        bl.retryTimer = null;
+        if (bl.ws || !cfg.bl || document.hidden) { return; }
+        if (!cfg.blHost) { bl.status = 'no address set'; return; }
+        var ws;
+        bl.status = bl.status || 'connecting';
+        try { ws = new WebSocket('ws://' + cfg.blHost + '/ws'); } catch (e) { bl.status = 'can\'t use this address'; return; }
+        ws.binaryType = 'arraybuffer';
+        bl.ws = ws;
+        bl.info = null;
+        bl.open = false;
+        // a switched-off controller answers nothing at all: don't wait minutes for the TV to notice
+        var giveUp = setTimeout(function () { if (bl.ws === ws && !bl.open) { blDrop('no answer'); } }, 8000);
+        ws.onopen = function () {
+            clearTimeout(giveUp);
+            if (bl.ws !== ws) { return; }
+            bl.open = true;
+            bl.openedAt = bl.clearAt = Date.now();
+            bl.status = 'connected';
+            bl.sent = null;
+            blPanelTick();
+        };
+        ws.onmessage = function (ev) {
+            if (bl.ws !== ws || typeof ev.data !== 'string' || ev.data.indexOf('"info"') < 0) { return; }
+            var d;
+            try { d = JSON.parse(ev.data); } catch (e) { return; }
+            if (!d || !d.info || bl.info) { return; }
+            bl.info = { brand: String(d.info.brand || ''), ver: String(d.info.ver || ''), leds: (d.info.leds && d.info.leds.count) || 0 };
+            bl.retry = 2000;
+            if (blWled() && H.get('blHeld', false)) {       // My colour was left on for another app
+                H.set('blHeld', false);
+                blText({ on: false, nl: { on: false } });
+            }
+            blPanelTick();
+        };
+        ws.onclose = function () { clearTimeout(giveUp); if (bl.ws === ws) { blDrop(bl.open ? 'connection lost' : 'no answer'); } };
+        ws.onerror = function () { /* onclose follows */ };
+    }
+
+    function blWled() { return !!bl.info && /wled/i.test(bl.info.brand); }
+    // Older ones take colours over UDP only, which a TV app can't send
+    function blTooOld() { return blWled() && parseInt(bl.info.ver, 10) < 16; }
+    function blReady() { return bl.open && !!bl.ws && !blTooOld(); }
+
+    function blDrop(why) {
+        var ws = bl.ws;
+        bl.ws = null;
+        bl.open = false;
+        bl.info = null;
+        bl.status = why;
+        if (ws) { try { ws.close(); } catch (e) { /* closed already */ } }
+        clearTimeout(bl.retryTimer);
+        if (cfg.bl && cfg.blHost && !document.hidden) {
+            bl.retryTimer = setTimeout(blConnect, bl.retry);
+            bl.retry = Math.min(bl.retry * 2, 30000);
+        }
+        blPanelTick();
+    }
+
+    function blText(o) { try { bl.ws.send(JSON.stringify(o)); } catch (e) { /* the connection is going */ } }
+
+    // LEDs as [r, g, b, r, g, b ...] in DDP packets, the first byte says so (2)
+    function blSend(px) {
+        var n = px.length / 3, at = 0;
+        while (at < n) {
+            var k = Math.min(BL_CHUNK, n - at), len = k * 3, off = at * 3, m = new Uint8Array(11 + len);
+            m[0] = 2;
+            m[1] = 0x40 | (at + k >= n ? 1 : 0);          // version 1; push: show it now
+            m[3] = 0x0B;                                  // RGB, 8 bits each
+            m[4] = 1;
+            m[5] = off >>> 24; m[6] = (off >>> 16) & 255; m[7] = (off >>> 8) & 255; m[8] = off & 255;
+            m[9] = len >> 8; m[10] = len & 255;
+            m.set(px.slice(off, off + len), 11);
+            try { bl.ws.send(m.buffer); } catch (e) { return; }
+            at += k;
+        }
+        bl.frames++;
+    }
+
+    // ---------------------------------------------------- colours of a picture
+
+    // Rows and columns of black around a picture (film bars), alike on both sides. `cells`: where
+    // in the sheet the pictures are; they are judged together, so one dark scene isn't a bar.
+    function blBars(px, stride, cells) {
+        var rows = [], cols = [], x, y, i;
+        for (y = 0; y < BL_H; y++) { rows.push(0); }
+        for (x = 0; x < BL_W; x++) { cols.push(0); }
+        each(cells, function (c) {
+            for (y = 0; y < BL_H; y++) {
+                i = ((c[1] + y) * stride + c[0]) * 4;
+                for (x = 0; x < BL_W; x++, i += 4) {
+                    var m = Math.max(px[i], px[i + 1], px[i + 2]);
+                    if (m > rows[y]) { rows[y] = m; }
+                    if (m > cols[x]) { cols[x] = m; }
+                }
+            }
+        });
+        function edge(l) {
+            var n = 0, most = Math.floor(l.length / 4);
+            while (n <= most && l[n] < BL_DARK && l[l.length - 1 - n] < BL_DARK) { n++; }
+            return n > most || !n ? 0 : n + 1;
+        }
+        return [edge(cols), edge(rows)];
+    }
+
+    function blRing(px, stride, cx, cy, bars) {
+        var x0 = bars[0], y0 = bars[1], w = BL_W - 2 * x0, h = BL_H - 2 * y0, out = [], z;
+        function mean(xa, xb, ya, yb) {
+            var r = 0, g = 0, b = 0, n = (xb - xa) * (yb - ya), x, y;
+            for (y = ya; y < yb; y++) {
+                var i = ((cy + y) * stride + cx + xa) * 4;
+                for (x = xa; x < xb; x++, i += 4) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
+            }
+            out.push(r / n, g / n, b / n);
+        }
+        function X(z) { return x0 + Math.floor(z * w / BL_T); }
+        function Y(z) { return y0 + Math.floor(z * h / BL_S); }
+        for (z = 0; z < BL_T; z++) { mean(X(z), X(z + 1), y0, y0 + BL_DEEP_Y); }
+        for (z = 0; z < BL_S; z++) { mean(x0 + w - BL_DEEP_X, x0 + w, Y(z), Y(z + 1)); }
+        for (z = 0; z < BL_T; z++) { mean(X(z), X(z + 1), y0 + h - BL_DEEP_Y, y0 + h); }
+        for (z = 0; z < BL_S; z++) { mean(x0, x0 + BL_DEEP_X, Y(z), Y(z + 1)); }
+        return out;
+    }
+
+    function blGet(url, type) {
+        return new Promise(function (ok, bad) {
+            var x = new XMLHttpRequest();
+            try { x.open('GET', url, true); } catch (e) { bad(e); return; }
+            x.responseType = type;
+            x.timeout = 15000;
+            x.onload = function () { if ((x.status >= 200 && x.status < 300) || (x.status === 0 && x.response)) { ok(x.response); } else { bad(new Error('HTTP ' + x.status)); } };
+            x.onerror = function () { bad(new Error('no connection')); };
+            x.ontimeout = function () { bad(new Error('timed out')); };
+            x.send();
+        });
+    }
+
+    // A picture whose pixels may be read. One loaded straight into an <img> from another address may
+    // only be shown, so it is downloaded first and handed over as a data: address, which always may.
+    function blPicture(url) {
+        return blGet(url, 'blob').then(function (blob) {
+            return new Promise(function (ok, bad) {
+                var fr = new FileReader();
+                fr.onerror = function () { bad(new Error('unreadable')); };
+                fr.onload = function () {
+                    var img = new Image();
+                    img.onload = function () { img.onload = img.onerror = null; ok(img); };
+                    img.onerror = function () { img.onload = img.onerror = null; bad(new Error('not a picture')); };
+                    img.src = fr.result;
+                };
+                fr.readAsDataURL(blob);
+            });
+        });
+    }
+
+    function blPixels(img, w, h) {
+        var c = document.createElement('canvas'), g;
+        c.width = w; c.height = h;
+        g = c.getContext('2d');
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, w, h);
+        return g.getImageData(0, 0, w, h).data;
+    }
+
+    // The ring of a still picture: undefined until it's there, null if it can't be had. `key` names
+    // it, urls are tried in turn.
+    function blStill(key, urls) {
+        if (bl.stills[key]) { return bl.stills[key] === 'none' ? null : bl.stills[key]; }
+        if (bl.still === key) { return undefined; }             // on its way
+        bl.still = key;
+        function keep(v) {
+            bl.stills[key] = v;
+            bl.stillKeys.push(key);
+            if (bl.stillKeys.length > 40) { delete bl.stills[bl.stillKeys.shift()]; }
+            if (bl.still === key) { bl.still = null; }
+        }
+        (function next(i) {
+            if (i >= urls.length) { keep('none'); return; }
+            blPicture(urls[i]).then(function (img) { return blRing(blPixels(img, BL_W, BL_H), BL_W, 0, 0, [0, 0]); })
+                .then(keep, function () { next(i + 1); });
+        }(0));
+        return undefined;
+    }
+
+    function blHex(hex) { var r = [], i; for (i = 0; i < hex.length; i += 2) { r.push(parseInt(hex.substr(i, 2), 16)); } return r; }
+
+    function blWallRing() {
+        var w = wallShown;
+        if (!w) { return undefined; }
+        if (BL_WALLS[w.src]) {
+            if (typeof BL_WALLS[w.src] === 'string') { BL_WALLS[w.src] = blHex(BL_WALLS[w.src]); }
+            return BL_WALLS[w.src];
+        }
+        // online photos come in any size: a small one says enough
+        var small = w.src.replace(/^(https:\/\/images\.pexels\.com\/.*[?&])w=1920&h=1080$/, '$1w=192&h=108').replace(/\/1920px-/, '/330px-');
+        return blStill('w:' + w.src, small !== w.src ? [small, w.src] : [w.src]);
+    }
+
+    function blPhotoRing() {
+        var v = med.v, it = v && v.list[v.i];
+        if (!it) { return null; }
+        var t = med.thumbs[it.id], img = $('medView').querySelector('.mvimg.on'), urls = [];
+        if (t && t.state === 'ok' && t.url && !t.tv) { urls.push(t.url); }
+        else if (t && t.state === 'loading') { return undefined; }
+        if (!urls.length && it.kind === 'photo') {
+            if (!img || !img.src) { return undefined; }              // the photo itself, once it's on screen
+            urls.push(img.src);
+        }
+        return urls.length ? blStill('m:' + it.id, urls) : null;
+    }
+
+    // ---------------------------------------------------- films and videos
+
+    function blFilmKey() { return vp.plain ? 'm:' + vp.plain.file : 'j:' + (vp.item && vp.item.Id); }
+
+    // The ring for right now (undefined: none yet, null: none to be had)
+    function blFilmRing() {
+        var key = blFilmKey(), f = bl.film;
+        if (!f || f.key !== key) {
+            f = bl.film = { key: key, from: '', why: '', step: 'new', id: '', len: 20, segs: {}, since: 0, askedAt: 0, tp: null, tiles: {} };
+        }
+        if (f.step === 'new' && vp.engine) { blFilmStart(f); }
+        var t = Math.max(0, vp.pos);
+        if (vp.started && vp.engine && !vp.paused && !vp.buffering && vp.seek === null && !vp.seeking) { t = vp.engine.time() || t; t += BL_LEAD; }
+        var ring = f.from === 'ha' ? blPartRing(f, t) : f.from === 'trickplay' ? blTileRing(f, t) : null;
+        if (ring) { f.last = ring; }
+        return ring || f.last || blCover();
+    }
+
+    function blFilmStart(f) {
+        var path = vp.plain ? vp.plain.file : (vp.source && vp.source.Path) || '';
+        f.step = 'ask';
+        if (vp.plain ? !path : path.charAt(0) !== '/') { blFilmNext(f, vp.plain ? 'not in Home Assistant\'s media folder' : 'the film\'s file isn\'t on Home Assistant'); return; }
+        f.path = path;
+        blAsk(f, vp.pos);
+    }
+
+    // Tell Home Assistant where playback is: it answers at once and works a few minutes ahead.
+    function blAsk(f, t) {
+        f.askedAt = Date.now();
+        f.askedPart = Math.floor(t / f.len);
+        if (bl.script === false) { blFilmNext(f, 'haven_backlight isn\'t set up on Home Assistant'); return; }
+        haSend('call_service', { domain: 'shell_command', service: 'haven_backlight', return_response: true,
+            service_data: { file: encodeURIComponent(f.path).replace(/'/g, '%27'), at: Math.floor(t) } }, function (ok, res, err) {
+            if (bl.film !== f) { return; }
+            if (!ok) {
+                if (err && /not_found|not found/i.test((err.code || '') + ' ' + (err.message || ''))) { bl.script = false; }
+                if (f.from !== 'ha') { blFilmNext(f, bl.script === false ? 'haven_backlight isn\'t set up on Home Assistant' : (err && err.message) || 'Home Assistant didn\'t answer'); }
+                return;
+            }
+            bl.script = true;
+            var a = null, r = res && res.response;
+            try { a = JSON.parse(r.stdout); } catch (e) { /* the script failed: stderr says why */ }
+            if (!a || !a.ok) { blFilmNext(f, (a && a.why) || (r && r.stderr ? 'haven_backlight failed on Home Assistant' : 'no answer from haven_backlight')); return; }
+            if (!f.from) { f.from = 'ha'; f.since = Date.now(); }
+            f.id = a.id;
+            f.len = a.seg || 20;
+        });
+    }
+
+    // Colours from the file aren't to be had: Jellyfin's preview pictures, else the cover's.
+    function blFilmNext(f, why) {
+        if (f.step === 'next') { return; }
+        f.step = 'next';
+        f.from = '';
+        f.why = why;
+        if (vp.plain || !vp.source) { f.from = 'cover'; return; }
+        var id = vp.item.Id, ms = vp.source.Id;
+        jfRequest('GET', '/Items/' + id, { query: { userId: jf.userId, fields: 'Trickplay' } }).then(function (it) {
+            var all = (it && it.Trickplay) || {}, sizes = all[ms] || all[keys(all)[0]] || {}, best = null;
+            each(keys(sizes), function (k) { if (!best || +k < +best) { best = k; } });
+            var s = best && sizes[best];
+            if (!s || !(s.Interval > 0) || !(s.TileWidth > 0) || !(s.TileHeight > 0)) { f.from = 'cover'; f.why += '; no trickplay pictures in Jellyfin'; return; }
+            f.tp = { id: id, ms: ms, w: best, cols: s.TileWidth, rows: s.TileHeight, n: s.ThumbnailCount || 0, sec: s.Interval / 1000 };
+            f.from = 'trickplay';
+        }, function () { f.from = 'cover'; });
+    }
+
+    function blBlend(a, b, k) {
+        if (!a || !b || k <= 0) { return a || b; }
+        var out = [], i;
+        for (i = 0; i < BL_Z * 3; i++) { out.push(a[i] + (b[i] - a[i]) * k); }
+        return out;
+    }
+
+    // From Home Assistant: parts of 20 s, downloaded as playback gets near them
+    function blPartRing(f, t) {
+        var n = Math.floor(t / f.len), now = Date.now(), got = 0;
+        each([n, n + 1], function (k) {
+            var s = f.segs[k];
+            if (s && (s.data || s.loading || now < s.again)) { return; }
+            if (vp.dur && k * f.len >= vp.dur) { return; }
+            s = f.segs[k] = { loading: true };
+            blGet(H.base() + 'backlight/' + f.id + '/' + k + '.bin?v=' + now, 'arraybuffer').then(function (buf) {
+                var b = new Uint8Array(buf);
+                s.loading = false;
+                if (b.length < 8 || b[0] !== 0x48 || b[1] !== 0x42 || b[2] !== 1 || b[4] !== BL_T || b[5] !== BL_S) { s.again = Date.now() + 5000; return; }
+                s.fps = b[3] || 5;
+                s.n = Math.floor((b.length - 8) / (BL_Z * 3));
+                s.data = b;
+            }, function () { s.loading = false; s.again = Date.now() + 1000; });      // not made yet
+        });
+        each(keys(f.segs), function (k) { if (+k < n - 1 || +k > n + 1) { delete f.segs[k]; } else if (f.segs[k].data) { got++; } });
+        if (now - f.askedAt > 30000 || (!(f.segs[n] && f.segs[n].data) && f.askedPart !== n && now - f.askedAt > 1500)) { blAsk(f, t); }
+        var s = f.segs[n];
+        if (!s || !s.data) {
+            if (got) { f.since = now; }
+            if (now - f.since > 45000) { blFilmNext(f, 'Home Assistant made no colours'); }
+            return null;
+        }
+        f.since = now;
+        function sample(seg, i) {
+            var o = 8 + i * BL_Z * 3;
+            return seg.data.subarray(o, o + BL_Z * 3);
+        }
+        if (!s.n) { return null; }
+        var p = (t - n * f.len) * s.fps, i = Math.min(s.n - 1, Math.floor(p)), nx = f.segs[n + 1];
+        var after = i + 1 < s.n ? sample(s, i + 1) : nx && nx.data && nx.n ? sample(nx, 0) : null;
+        return blBlend(sample(s, i), after, Math.min(1, p - i));
+    }
+
+    // From Jellyfin: sheets of small pictures, one every so many seconds
+    function blTileRing(f, t) {
+        var tp = f.tp, per = tp.cols * tp.rows, p = t / tp.sec, a = Math.floor(p), last = tp.n ? tp.n - 1 : a + 1;
+        function thumb(i) {
+            i = Math.min(i, last);
+            var k = Math.floor(i / per), tile = f.tiles[k];
+            if (!tile || (tile.again && Date.now() > tile.again)) {
+                tile = f.tiles[k] = {};
+                blPicture(jfMediaUrl('/Videos/' + tp.id + '/Trickplay/' + tp.w + '/' + k + '.jpg', { mediaSourceId: tp.ms })).then(function (img) {
+                    var w = tp.cols * BL_W, h = tp.rows * BL_H, px = blPixels(img, w, h), cells = [], n = Math.min(per, last + 1 - k * per), c;
+                    for (c = 0; c < n; c++) { cells.push([(c % tp.cols) * BL_W, Math.floor(c / tp.cols) * BL_H]); }
+                    var bars = blBars(px, w, cells);
+                    tile.rings = cells.map(function (at) { return blRing(px, w, at[0], at[1], bars); });
+                }).then(null, function () { tile.again = Date.now() + 10000; });
+            }
+            return tile.rings ? tile.rings[i % per] : null;
+        }
+        each(keys(f.tiles), function (k) { if (Math.abs(+k - Math.floor(a / per)) > 1) { delete f.tiles[k]; } });
+        thumb(a + 5);                                           // the next sheet a little early
+        return blBlend(thumb(a), thumb(a + 1), p - a);
+    }
+
+    // The film's backdrop or poster, or the video's thumbnail
+    function blCover() {
+        if (vp.plain) {
+            var v = med.v, it = v && v.list[v.i], t = it && med.thumbs[it.id];
+            return t && t.state === 'ok' && t.url && !t.tv ? blStill('m:' + it.id, [t.url]) : null;
+        }
+        var url = vp.item && vp.item.Id && (jfImage(vp.item, { type: 'Backdrop', width: 192, height: 108 }) || jfImage(vp.item, { type: 'Primary', width: 192, height: 108 }));
+        return url ? blStill('c:' + vp.item.Id, [url]) : null;
+    }
+
+    // ---------------------------------------------------- what the strip shows
+
+    // { ring, boost, tau (s) }, or { off: true }, or { px: colour per LED } while setting up
+    function blWant() {
+        var it = mode === 'bl' ? blItems()[bl.row] : null, how, ring;
+        if (it && it.tv) { bl.from = 'test'; return { px: blPattern() }; }
+        if (it && it.mine) { bl.from = 'my colour'; return { ring: blMine(), tau: 0.1 }; }
+        var watching = mode === 'video' || mode === 'media';
+        if (!watching && bl.film) { bl.film = null; }
+        how = watching ? cfg.blFilm : cfg.blRest;
+        if (how === 'off') { bl.from = 'off'; return { off: true, tau: 0.4 }; }
+        if (how === 'follow') {
+            if (mode === 'video') {
+                ring = blFilmRing();
+                bl.from = 'film: ' + (bl.film.from || 'waiting');
+                if (ring) { return { ring: ring, boost: true, tau: bl.film.from === 'ha' || (bl.film.tp && bl.film.tp.sec <= 2) ? { quick: 0.1, normal: 0.3, soft: 0.9 }[cfg.blSmooth] || 0.3 : 0.9 }; }
+            } else {
+                ring = mode === 'media' ? blPhotoRing() : blWallRing();
+                bl.from = mode === 'media' ? 'photo' : 'wallpaper';
+                if (ring) { return { ring: ring, boost: true, tau: 0.6 }; }
+            }
+            // being read: keep what's there
+            if (ring === undefined) { return bl.cur ? { ring: bl.cur, tau: 0.6, boost: bl.boost } : { off: true, tau: 0.4 }; }
+        }
+        bl.from = 'my colour';
+        return { ring: blMine(), tau: 0.6 };
+    }
+
+    // Setting up: each edge its own colour, so a wrong count, corner, direction or colour order shows at once
+    var BL_TEST = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
+    function blPattern() {
+        return blLeds().map(function (l) { return BL_TEST[l.s]; });
+    }
+
+    // Screen colours -> LED levels: LEDs are linear, so gamma, then the brightness
+    function blLut() {
+        var sig = String(cfg.blBri), i;
+        if (bl.lutSig !== sig) {
+            bl.lutSig = sig;
+            bl.lut = [];
+            for (i = 0; i < 256; i++) { bl.lut.push(Math.round(255 * Math.pow(i / 255, 2.2) * cfg.blBri / 100)); }
+        }
+        return bl.lut;
+    }
+
+    function blTick() {
+        clearTimeout(bl.timer);
+        bl.timer = null;
+        if (!cfg.bl || document.hidden) { return; }
+        var now = Date.now(), dt = Math.min(1, Math.max(0.001, (now - bl.at) / 1000)), want = blWant(), leds = blLeds(), lut = blLut();
+        var show = [], px = [], moving = false, i, c, o = [0, 0, 0];
+        bl.at = now;
+        if (want.px) {
+            each(want.px, function (rgb) { show.push(rgb[0], rgb[1], rgb[2]); });
+        } else {
+            var to = want.off ? blFlat([0, 0, 0]) : want.ring, k = 1 - Math.exp(-dt / want.tau);
+            if (!bl.cur) { bl.cur = blFlat([0, 0, 0]); }
+            var next = [];
+            for (i = 0; i < BL_Z * 3; i++) {
+                var d = to[i] - bl.cur[i];
+                if (Math.abs(d) < 0.4) { next.push(to[i]); } else { next.push(bl.cur[i] + d * k); moving = true; }
+            }
+            bl.cur = next;
+            // averages come out paler than the picture looks: a little colour back in
+            bl.boost = want.off ? bl.boost : !!want.boost;
+            for (i = 0; i < leds.length; i++) {
+                blAt(bl.cur, leds[i], o);
+                var grey = (o[0] + o[1] + o[2]) / 3;
+                for (c = 0; c < 3; c++) { show.push(blNum(Math.round(bl.boost ? grey + (o[c] - grey) * 1.3 : o[c]), 0, 255)); }
+            }
+        }
+        for (i = 0; i < show.length; i++) { px.push(lut[show[i]]); }
+        if (blReady()) {
+            var same = bl.sent && bl.sent.length === px.length;
+            for (i = 0; same && i < px.length; i++) { if (px[i] !== bl.sent[i]) { same = false; } }
+            if (bl.ws.bufferedAmount > 6000) {                  // it doesn't keep up: skip one, or start over
+                if (now - bl.clearAt > 6000) { blDrop('connection lost'); }
+            } else {
+                bl.clearAt = now;
+                if (!same || now - bl.sentAt >= BL_ALIVE - 50) {
+                    blSend(px);
+                    bl.sent = px;
+                    bl.sentAt = now;
+                }
+            }
+        }
+        bl.out = show;
+        if (mode === 'bl') { blPreview(); }
+        bl.timer = setTimeout(blTick, moving || mode === 'video' || mode === 'bl' ? BL_TICK : BL_IDLE);
+    }
+
+    function blStart() {
+        if (!cfg.bl || document.hidden) { return; }
+        bl.retry = 2000;
+        bl.at = Date.now();
+        blConnect();
+        blTick();
+    }
+
+    // Off, or Haven leaves the screen: the strip goes dark, or stays in My colour for other apps.
+    // (If Haven just vanishes, the controller notices the silence and goes dark by itself.)
+    function blStop(leaving) {
+        clearTimeout(bl.timer);
+        clearTimeout(bl.retryTimer);
+        bl.timer = bl.retryTimer = null;
+        var ws = bl.ws, keep = leaving && cfg.blApps === 'color', n = blLeds().length, rgb = blHsv(cfg.blHue, cfg.blSat), px = [], i, lut = blLut();
+        if (blReady()) {
+            if (keep && blWled()) {
+                H.set('blHeld', true);
+                blText({ live: false });
+                blText({ on: true, bri: Math.max(1, Math.round(cfg.blBri * 2.55)), seg: { id: 0, on: true, bri: 255, fx: 0, frz: false, col: [rgb, [0, 0, 0], [0, 0, 0]] },
+                    nl: { on: true, dur: BL_HOLD, mode: 0, tbri: 0 } });
+            } else {
+                for (i = 0; i < n; i++) { px.push(keep ? lut[rgb[0]] : 0, keep ? lut[rgb[1]] : 0, keep ? lut[rgb[2]] : 0); }
+                blSend(px);
+                if (blWled()) { blText({ live: false }); }
+                else if (keep) { blText({ hold: BL_HOLD }); }
+            }
+        }
+        bl.ws = null;
+        bl.open = false;
+        bl.info = null;
+        bl.sent = bl.cur = bl.film = null;
+        bl.status = '';
+        if (ws) { try { ws.close(); } catch (e) { /* closed already */ } }
+    }
+
+    function blStatusText() {
+        if (!cfg.bl) { return 'Off'; }
+        if (!cfg.blHost) { return 'On, no address set'; }
+        if (!bl.open) { return bl.status === 'connecting' ? 'Connecting...' : 'Not connected' + (bl.status ? ' (' + bl.status + ')' : ''); }
+        if (blTooOld()) { return 'WLED ' + bl.info.ver + ' is too old, it needs 16'; }
+        if (!bl.info) { return 'Connected'; }
+        return 'Connected to ' + (blWled() ? 'WLED ' : 'Haven backlight ') + bl.info.ver;
+    }
+
+    function blStatus() {
+        if (!cfg.bl) { return 'off'; }
+        var f = bl.film;
+        return blStatusText() + ' · ' + blTotal() + ' LEDs · showing: ' + bl.from + (f && f.why ? ' (' + f.why + ')' : '') + ' · ' + bl.frames + ' frames sent' +
+            (bl.script === false ? ' · haven_backlight isn\'t set up on Home Assistant' : '');
+    }
+
+    // ---------------------------------------------------- Settings > TV backlight
+
+    var BL_HOW = [['follow', 'Follow the picture'], ['color', 'My colour'], ['off', 'Off']];
+    var BL_ROWS = [
+        { sec: 'Backlight', key: 'bl', label: 'Backlight', options: [[false, 'Off'], [true, 'On']] },
+        { key: 'blHost', label: 'LED controller address', type: 'text' },
+        { key: 'blBri', label: 'Brightness', lo: 5, hi: 100, step: 5, unit: ' %' },
+        { key: 'blSmooth', label: 'Films change', options: [['quick', 'Quickly'], ['normal', 'Smoothly'], ['soft', 'Slowly']] },
+        { sec: 'Colours', key: 'blFilm', label: 'Films, videos and photos', options: BL_HOW },
+        { key: 'blRest', label: 'The rest of Haven', options: [['follow', 'Follow the wallpaper'], ['color', 'My colour'], ['off', 'Off']] },
+        { key: 'blApps', label: 'When you open another app', options: [['off', 'Off'], ['color', 'My colour, for up to 4 hours']] },
+        { key: '_preset', label: 'My colour', mine: true },
+        { key: 'blHue', label: 'My colour: hue', lo: 0, hi: 355, step: 5, unit: '°', wrap: true, mine: true },
+        { key: 'blSat', label: 'My colour: strength', lo: 0, hi: 100, step: 5, unit: ' %', mine: true },
+        { sec: 'Your TV and strip', key: 'blSize', label: 'TV size', tv: true },
+        { key: 'blDens', label: 'LEDs per metre', tv: true, options: [[30, '30'], [60, '60'], [96, '96'], [144, '144']] },
+        { key: '_total', label: 'LEDs in total', type: 'count', tv: true },
+        { key: 'blTop', label: 'LEDs along the top', type: 'count', tv: true },
+        { key: 'blSide', label: 'LEDs on each side', type: 'count', tv: true },
+        { key: 'blBottom', label: 'LEDs along the bottom', type: 'count', tv: true },
+        { key: 'blFirst', label: 'First LED (seen from the front)', tv: true, options: [['bl', 'Bottom left'], ['tl', 'Top left'], ['tr', 'Top right'], ['br', 'Bottom right']] },
+        { key: 'blDir', label: 'The strip then runs', tv: true, options: [['cw', 'Clockwise'], ['ccw', 'Counterclockwise']] }
+    ];
+
+    function blItems() { return BL_ROWS; }
+
+    function blPreset() {
+        for (var i = 0; i < BL_PRESETS.length; i++) {
+            if (BL_PRESETS[i][2] === cfg.blSat && (BL_PRESETS[i][1] === cfg.blHue || !cfg.blSat)) { return i; }
+        }
+        return -1;
+    }
+
+    function blValue(it) {
+        if (it.key === 'blHost') { return cfg.blHost || 'Type the address'; }
+        if (it.key === '_preset') { var p = blPreset(); return p < 0 ? 'Your own mix' : BL_PRESETS[p][0]; }
+        if (it.key === 'blSize') { return cfg.blSize + ' inch'; }
+        if (it.key === '_total') { return String(blTotal()); }
+        if (it.options) { return it.options[optionIndex(it)][1]; }
+        if (it.key === 'blBottom' && !cfg.blBottom) { return 'None (three edges)'; }
+        return cfg[it.key] + (it.unit || '');
+    }
+
+    function openBacklight() {
+        mode = 'bl';
+        bl.row = 0;
+        $('settings').hidden = true;
+        $('blp').hidden = false;
+        blRender();
+        blPanelTick();
+        if (cfg.bl) { blTick(); } else { blPreviewOff(); }
+    }
+
+    function closeBacklight() {
+        $('blp').hidden = true;
+        $('settings').hidden = false;
+        mode = 'settings';
+        renderSettings();
+    }
+
+    function blRender() {
+        var left = '', right = '', it = BL_ROWS[bl.row];
+        each(BL_ROWS, function (r, i) {
+            var html = (r.sec ? '<h3>' + r.sec + '</h3>' : '') + '<li class="' + (i === bl.row ? 'focused' : '') + '"><span class="label">' + r.label + '</span>' +
+                '<span class="value' + (r.type === 'text' ? ' action' : '') + '">' +
+                (r.mine ? '<i class="blsw" style="background:rgb(' + (r.key === 'blHue' ? blHsv(cfg.blHue, 100) : blHsv(cfg.blHue, cfg.blSat)).join() + ')"></i>' : '') +
+                esc(blValue(r)) + '</span></li>';
+            if (r.tv) { right += html; } else { left += html; }
+        });
+        $('blLeft').innerHTML = left;
+        $('blRows').innerHTML = right;
+        $('blHint').innerHTML = (it.type === 'text' ? 'OK to type' : it.type === 'count' ? 'Left / Right to change &middot; OK to type a number' : 'Left / Right to change') +
+            ' &middot; Back to close';
+        $('blNote').textContent = it.tv ? (cfg.bl ? 'The strip now shows: top red, right green, bottom blue, left white. Change these until every corner is right.'
+                : 'Switch the backlight on to see the edges in colour on the strip: top red, right green, bottom blue, left white.')
+            : it.key === 'blFilm' ? 'Films follow the picture with the haven_backlight command on Home Assistant, else roughly, with Jellyfin\'s preview pictures or the cover.'
+            : it.key === 'blApps' ? 'Haven can\'t see other apps. A steady colour also stays on when you switch the TV off from there.'
+            : it.key === 'blHost' ? 'The IP address the ESP32 prints when it starts, or your WLED controller\'s (version 16 or newer).' : '';
+    }
+
+    function blPanelTick() { if (mode === 'bl') { $('blState').textContent = blStatusText(); if (!cfg.bl) { blPreviewOff(); } } }
+
+    // The TV with its strip, in the colours sent. The ringed dot is the first LED.
+    function blPreview() {
+        var c = $('blCanvas'), g = c.getContext('2d'), leds = blLeds(), W = c.width, Ht = c.height, m = 16, x0 = 40, y0 = 28, w = W - 80, h = Ht - 56;
+        g.fillStyle = '#14171d';                      // dark in every theme, or white LEDs would vanish on a light one
+        g.fillRect(0, 0, W, Ht);
+        function spot(l) {
+            var p = (l.i + 0.5) / l.n;
+            return l.s === 0 ? [x0 + p * w, y0 - m] : l.s === 1 ? [x0 + w + m, y0 + p * h] : l.s === 2 ? [x0 + p * w, y0 + h + m] : [x0 - m, y0 + p * h];
+        }
+        var r = blNum(w / Math.max(cfg.blTop, 1) * 0.42, 1.5, 7);
+        each(leds, function (l, i) {
+            var s = spot(l), o = i * 3;
+            g.fillStyle = bl.out && bl.out.length === leds.length * 3 ? 'rgb(' + bl.out[o] + ',' + bl.out[o + 1] + ',' + bl.out[o + 2] + ')' : '#444';
+            g.beginPath(); g.arc(s[0], s[1], r, 0, 7); g.fill();
+        });
+        g.fillStyle = '#05070b';
+        g.strokeStyle = 'rgba(128,128,128,0.6)';
+        g.lineWidth = 2;
+        g.fillRect(x0, y0, w, h);
+        g.strokeRect(x0, y0, w, h);
+        if (leds.length) {
+            var f = spot(leds[0]), n = spot(leds[Math.min(leds.length - 1, Math.max(1, Math.round(leds.length / 14)))]);
+            g.strokeStyle = '#ffd400';
+            g.lineWidth = 3;
+            g.beginPath(); g.arc(f[0], f[1], 9, 0, 7); g.stroke();
+            // which way it runs from there, drawn just inside the screen
+            var ix = blNum(f[0], x0 + 16, x0 + w - 16), iy = blNum(f[1], y0 + 16, y0 + h - 16), jx = blNum(n[0], x0 + 16, x0 + w - 16), jy = blNum(n[1], y0 + 16, y0 + h - 16);
+            if (leds[0].s % 2) { jx = ix; } else { jy = iy; }
+            var a = Math.atan2(jy - iy, jx - ix);
+            if (Math.abs(jx - ix) + Math.abs(jy - iy) < 24) { jx = ix + Math.cos(a) * 24; jy = iy + Math.sin(a) * 24; }
+            g.beginPath(); g.moveTo(ix, iy); g.lineTo(jx, jy);
+            g.moveTo(jx - 10 * Math.cos(a - 0.6), jy - 10 * Math.sin(a - 0.6)); g.lineTo(jx, jy); g.lineTo(jx - 10 * Math.cos(a + 0.6), jy - 10 * Math.sin(a + 0.6));
+            g.stroke();
+        }
+        g.fillStyle = 'rgba(255,255,255,0.75)';
+        g.font = '600 24px "SamsungOne", "Segoe UI", Roboto, sans-serif';
+        g.textAlign = 'center';
+        g.fillText(cfg.blSize + '"  ·  ' + leds.length + ' LEDs', x0 + w / 2, y0 + h / 2 + 8);
+    }
+    function blPreviewOff() { bl.out = null; blPreview(); }
+
+    function blMove(dir) { bl.row = blNum(bl.row + dir, 0, BL_ROWS.length - 1); blRender(); if (cfg.bl) { blTick(); } }
+
+    function blSetCount(key, v) {
+        if (key === '_total') { blSpread(v); }
+        else {
+            var others = blTotal() - cfg[key] * (key === 'blSide' ? 2 : 1);
+            cfg[key] = blNum(Math.round(v), key === 'blBottom' ? 0 : 1, Math.floor((BL_MAX - others) / (key === 'blSide' ? 2 : 1)));
+        }
+        blSaveCounts();
+    }
+
+    function blChange(dir) {
+        var it = BL_ROWS[bl.row], i;
+        if (it.type === 'text') { return; }
+        if (it.key === '_preset') {
+            i = blPreset();
+            i = i < 0 ? (dir > 0 ? 0 : BL_PRESETS.length - 1) : (i + dir + BL_PRESETS.length) % BL_PRESETS.length;
+            cfg.blHue = BL_PRESETS[i][1];
+            cfg.blSat = BL_PRESETS[i][2];
+            save('blHue');
+            save('blSat');
+        } else if (it.key === 'blSize') {
+            i = BL_SIZES.indexOf(cfg.blSize);
+            cfg.blSize = BL_SIZES[blNum(i < 0 ? 9 : i + dir, 0, BL_SIZES.length - 1)];
+            blCount();
+            blSaveCounts();
+        } else if (it.type === 'count') {
+            blSetCount(it.key, (it.key === '_total' ? blTotal() : cfg[it.key]) + dir);
+        } else if (it.options) {
+            cfg[it.key] = it.options[(optionIndex(it) + dir + it.options.length) % it.options.length][0];
+            save(it.key);
+            if (it.key === 'blDens') { blCount(); blSaveCounts(); }
+            if (it.key === 'bl') {
+                if (cfg.bl) { blStart(); } else { blStop(false); }
+                if (cfg.bl && !cfg.blHost) { toast('Now type the address of your LED controller, one row down', 4500); }
+            }
+        } else {
+            var v = cfg[it.key] + dir * it.step;
+            cfg[it.key] = it.wrap ? (v + it.hi + it.step) % (it.hi + it.step) : blNum(v, it.lo, it.hi);
+            save(it.key);
+        }
+        blRender();
+        blPanelTick();
+        if (cfg.bl) { blTick(); }
+    }
+
+    function onBlKey(k) {
+        var it = BL_ROWS[bl.row];
+        if (k === KEY.UP) { blMove(-1); }
+        else if (k === KEY.DOWN) { blMove(1); }
+        else if (k === KEY.LEFT) { blChange(-1); }
+        else if (k === KEY.RIGHT) { blChange(1); }
+        else if (k === KEY.ENTER) { if (it.type) { openEditor(it.type === 'text' ? 'blHost' : 'n:' + it.key); } else { blChange(1); } }
+        else if (isBack(k)) { closeBacklight(); }
+        else { return false; }
+        return true;
+    }
+
+    // The start of Home Assistant's address: the controller is nearly always on the same network
+    function blGuess() { var m = /^https?:\/\/(\d+\.\d+\.\d+\.)\d+/.exec(H.ha().url); return m ? m[1] : ''; }
+
+    // For checking from a browser console or the tests
+    window.HavenBacklight = {
+        state: function () {
+            return { on: cfg.bl, open: bl.open, info: bl.info, from: bl.from, film: bl.film ? { from: bl.film.from, why: bl.film.why, id: bl.film.id } : null,
+                     cur: bl.cur, sent: bl.sent, frames: bl.frames, total: blTotal(), status: blStatusText() };
+        },
+        leds: blLeds
+    };
+
     // ------------------------------------------------------------------ settings panel
 
-    var mode = 'dock';      // dock | settings | picker | apps | screens | dim | editor | diag | camera | video
+    var mode = 'dock';      // dock | settings | picker | apps | screens | bl | dim | editor | diag | camera | video
     var setRow = 0;
     var updateText = '';
 
@@ -8225,6 +9049,7 @@
             return selectedOf('sensor').length + ' sensors, ' + selectedOf('button').length + ' controls, ' + selectedOf('camera').length + ' cameras';
         }
         if (def.action === 'jellyfin') { return jfSettingsValue(); }
+        if (def.action === 'backlight') { return blStatusText(); }
         if (def.action === 'apps') { return dockApps().length + (dockApps().length === 1 ? ' app' : ' apps'); }
         if (def.action === 'screens') {
             var names = [];
@@ -8281,7 +9106,7 @@
     function closeOverlays() {
         jfStopQc();
         jfBlurInput();
-        each(['settings', 'picker', 'apps', 'screens', 'editor', 'diag', 'jf'], function (id) { $(id).hidden = true; });
+        each(['settings', 'picker', 'apps', 'screens', 'editor', 'diag', 'jf', 'blp'], function (id) { $(id).hidden = true; });
         var input = $('addr');
         if (input) { input.blur(); }
         mode = 'dock';
@@ -8330,6 +9155,7 @@
         else if (action === 'pexels') { openEditor('pexels'); }
         else if (action === 'diag') { openDiag(); }
         else if (action === 'jellyfin') { jfOpen(); }
+        else if (action === 'backlight') { openBacklight(); }
         else if (action === 'update') {
             updateText = 'Checking...';
             renderSettings();
@@ -8343,16 +9169,26 @@
 
     // ------------------------------------------------------------------ address editor
 
-    // The same panel edits the Home Assistant address and the Pexels key for online photos.
+    // The same panel edits the Home Assistant address, the Pexels key for online photos and, for the
+    // TV backlight, the controller's address ('blHost') and numbers of LEDs ('n:' and the setting).
     var editing = 'address';
 
     function openEditor(what) {
         editing = what || 'address';
         mode = 'editor';
-        $('settings').hidden = true;
+        $('settings').hidden = $('blp').hidden = true;
         $('editor').hidden = false;
         var input = $('addr');
-        if (editing === 'pexels') {
+        if (editing === 'blHost') {
+            $('editTitle').textContent = 'LED controller address';
+            $('editHint').textContent = 'The IP address of the ESP32 or WLED controller, for example 192.168.1.50.';
+            input.value = cfg.blHost || blGuess();
+        } else if (/^n:/.test(editing)) {
+            var row = BL_ROWS[bl.row];
+            $('editTitle').textContent = row.label;
+            $('editHint').textContent = editing === 'n:_total' ? 'Haven divides them over the edges of the screen.' : 'Up to ' + BL_MAX + ' in all.';
+            input.value = editing === 'n:_total' ? blTotal() : cfg[row.key];
+        } else if (editing === 'pexels') {
             $('editTitle').textContent = 'Online photos';
             $('editHint').textContent = 'With a free Pexels key (pexels.com/api) the online wallpapers come from Pexels. ' +
                 'Leave it empty to use Wikimedia Commons, which needs no key. Rather not type it? Paste it in Home Assistant ' +
@@ -8369,6 +9205,29 @@
 
     function closeEditor(saveIt) {
         var input = $('addr');
+        if (editing === 'blHost' || /^n:/.test(editing)) {
+            var typed = input.value.replace(/\s+/g, '');
+            if (saveIt && editing === 'blHost') {
+                var host = blHost(typed);
+                if (typed && (!host || typed === blGuess())) { toast('That isn\'t a complete address. Example: 192.168.1.50', 4500); }
+                else {
+                    blStop(false);
+                    cfg.blHost = host;
+                    save('blHost');
+                    blStart();
+                }
+            } else if (saveIt) {
+                if (/^\d+$/.test(typed)) { blSetCount(editing.slice(2), +typed); } else { toast('Type a whole number', 3000); }
+            }
+            input.blur();
+            $('editor').hidden = true;
+            $('blp').hidden = false;
+            mode = 'bl';
+            blRender();
+            blPanelTick();
+            if (cfg.bl) { blTick(); } else { blPreviewOff(); }
+            return;
+        }
         if (saveIt && editing === 'pexels') {
             var key = input.value.replace(/\s+/g, '');
             H.set('pexelsKey', key);
@@ -8411,6 +9270,7 @@
             ['Music', musStatus()],
             ['Media', medStatus()],
             ['Energy', enStatus()],
+            ['TV backlight', blStatus()],
             ['Camera player', (H.get('camPlayer', null) ? H.get('camPlayer', null) + ' (worked last time)' : 'not used yet') +
                 (cam.lastError ? ' · last problem: ' + cam.lastError : '')]
         ];
@@ -8506,6 +9366,8 @@
             else { handled = false; } // let the keyboard type
         } else if (mode === 'jf') {
             handled = onJfKey(k);
+        } else if (mode === 'bl') {
+            handled = onBlKey(k);
         } else if (mode === 'apps') {
             handled = onAppsKey(k);
         } else if (mode === 'screens') {
@@ -8553,6 +9415,7 @@
             clearTimeout(clockTimer);
             clearTimeout(saver.timer);
             saverShow(false);
+            if (cfg.bl) { blStop(true); }
             clearTimeout(camStill.timer);
             wallTimer = null;
             updateFx();
@@ -8562,6 +9425,7 @@
             if (Date.now() - haListAt > 5 * 60000) { refreshHaWalls(); }
             scheduleWalls();
             saverArm();
+            blStart();
             if (!ha.ws && !ha.authFailed) { ha.retryMs = 2000; haConnect(); }
             musUnhold('hidden', false);             // waits, paused, for Play
         }
@@ -8593,6 +9457,7 @@
         refreshHaWalls();
         scheduleWalls();
         saverArm();
+        blStart();
         renderWidgets();
         H.apps.list(function (list) {
             if (list) { installedApps = list; }
