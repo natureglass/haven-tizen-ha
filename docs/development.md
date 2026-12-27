@@ -120,7 +120,9 @@ ha/                             files for Home Assistant's /config
   haven/haven_wallpapers.py     resizes your pictures and writes list.json
   haven/haven_media_thumbs.py   thumbnails and TV-sized copies for the Media page
   haven/haven_backlight.py      a film's edge colours for the TV backlight
-  packages/haven.yaml           shell commands, sync automation, scripts, Pexels key helper
+  packages/haven.yaml           shell commands, sync automation, scripts, notifications,
+                                  Pexels key helper
+  examples/haven_notify_camera.yaml
   examples/haven_open_on_power_on.yaml
 esp32/haven_backlight/          Arduino sketch for the TV backlight's ESP32
 tools/

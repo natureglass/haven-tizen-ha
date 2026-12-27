@@ -214,6 +214,7 @@
         { key: 'musDir', label: 'Music folder', options: [] },            // filled in by musDirOptions()
         { key: '_address', label: 'Home Assistant address', action: 'address' },
         { key: '_pexels', label: 'Online photos', action: 'pexels' },
+        { key: 'notify', label: 'Notifications', options: [['on', 'On'], ['nofilm', 'Not during films'], ['off', 'Off']] },
         { sec: 'System', key: '_update', label: 'Check for design update', action: 'update' },
         { key: '_diag', label: 'Installed apps and status', action: 'diag' }
     ];
@@ -222,7 +223,7 @@
     // dockApps: app IDs in dock order; null = never chosen, so YouTube and Internet are used.
     var DEFAULTS = { interval: 60, saver: 0, source: 'both', motion: false, season: 'auto', wxStyle: 'a', jfConvert: 'audio', jfMaxRes: 'auto', jfLibrary: 'show', theme: 'dark', clock24: true,
         icons: 'simple', captions: true, focus: 0, widgets: null, dockApps: null, screens: null, screensOff: null,
-        musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home', medSecs: 5, medShuffle: false, medVideos: false, medMusic: false,
+        musDir: '', musDirName: '', musShuffle: false, musRepeat: 'all', senLoc: 'home', medSecs: 5, medShuffle: false, medVideos: false, medMusic: false, notify: 'on',
         bl: false, blHost: '', blBri: 60, blSmooth: 'normal', blFilm: 'follow', blRest: 'follow', blApps: 'off', blHue: 28, blSat: 60,
         blSize: 55, blDens: 60, blTop: 68, blSide: 36, blBottom: 68, blFirst: 'bl', blDir: 'cw' };
     var cfg = {};
@@ -358,6 +359,7 @@
                 '<h2>Installed apps and status</h2><div id="diagStatus"></div><ul id="diagList"></ul>' +
                 '<p class="hint">Up / Down to scroll &middot; Back or Yellow to close</p></div></section>' +
             '<div id="toast"></div>' +
+            '<div id="notes"></div>' +
             '<div id="fps"></div>' +
             '<div id="countdown"></div>';
     }
@@ -2062,7 +2064,7 @@
     var ha = {
         ws: null, connected: false, authFailed: false, status: '', nextId: 1, pending: {}, subId: null,
         retryMs: 2000, retryTimer: null,
-        discovered: false, all: [], states: {}, areaName: {}, entityArea: {}, entityDevice: {}, hidden: {},
+        discovered: false, all: [], states: {}, areaName: {}, entityArea: {}, entityDevice: {}, hidden: { 'sensor.haven_notification': true },   // carries the notifications, not a widget
         solarEnergy: [], solarPower: [], suggested: [],
         // For widgets whose entity left Home Assistant: the entity ids in the last get_states, the
         // entity registry ('on' or 'disabled' per id, null when this user can't read it) and whether
@@ -2356,6 +2358,7 @@
         // the Weather page and the effects follow the weather entity and the sun; effects also read calendars
         each([weatherEid(), 'sun.sun'].concat(cfg.season !== 'off' ? calendarEids() : []).concat(screenOn(P_EN) ? enSocEids() : []), function (e) { if (e && ids.indexOf(e) < 0) { ids.push(e); } });
         if (onlineOn() && ha.states[HA_PEXELS]) { ids.push(HA_PEXELS); }      // a key changed in Home Assistant applies at once
+        if (cfg.notify !== 'off') { ids.push(HA_NOTE); }
         wxSubscribe();
         if (ha.subId) {
             haSend('unsubscribe_events', { subscription: ha.subId });
@@ -2388,6 +2391,7 @@
             }
         }
         if (ev.r) { each(ev.r, function (gone) { delete ha.states[gone]; if (ha.live) { delete ha.live[gone]; } }); }
+        if (ev.a && ev.a[HA_NOTE]) { ntArrived(true); } else if (ev.c && ev.c[HA_NOTE]) { ntArrived(false); }
         renderWidgets();
         if (ev.a && selectedOf('camera').length) { refreshCamStills(); }
         if (cfg.season !== 'off') { updateFx(); }
@@ -7733,6 +7737,112 @@
         return u + (u.indexOf('?') >= 0 ? '&' : '?') + '_=' + Date.now();
     }
 
+    // ------------------------------------------------------------------ notifications
+    //
+    // script.haven_notify in Home Assistant (ha/packages/haven.yaml) puts a message into one sensor,
+    // which Haven follows like any other entity: custom events are for administrators only, and the
+    // TV's user should not be one. The card shows at the top right, over films too, for as long as
+    // the message says, and never takes a key press. A message with the same id replaces its card.
+    // The camera is a picture fetched again about every second: the TV plays one video at a time.
+
+    var HA_NOTE = 'sensor.haven_notification';
+    var NT_MAX = 2;                 // cards at once: two with a picture fill the height
+    var nt = { cards: [], seen: 0, visibleAt: 0, n: 0, last: '' };
+
+    function ntText(v) { return v === undefined || v === null ? '' : String(v).replace(/^\s+|\s+$/g, ''); }
+
+    // late: the sensor's present state, not a change just now, so the message may be an old one.
+    // Only then does the TV's clock matter.
+    function ntArrived(late) {
+        var st = ha.states[HA_NOTE], a = (st && st.attributes) || {}, at = parseFloat(a.at);
+        if (!(at > 0) || at === nt.seen || cfg.notify === 'off' || document.hidden) { return; }
+        nt.seen = at;
+        var title = ntText(a.title), text = ntText(a.message), camera = ntText(a.camera), secs = parseFloat(a.duration);
+        secs = Math.max(3, Math.min(300, secs > 0 ? secs : 15));
+        if (late || Date.now() - nt.visibleAt < 4000) {
+            secs -= Math.max(0, Date.now() / 1000 - at);
+            if (secs < 2) { return; }
+        }
+        if (!title && !text && !camera) { return; }
+        if (cfg.notify === 'nofilm' && mode === 'video') { nt.last = 'last one not shown, a film was playing'; return; }
+        ntShow({ id: ntText(a.id) || 'n' + (++nt.n), title: title, text: text, camera: camera, pic: ntText(a.picture), secs: secs });
+    }
+
+    function ntShow(m) {
+        var c = null, i;
+        for (i = 0; i < nt.cards.length; i++) { if (nt.cards[i].id === m.id) { c = nt.cards[i]; } }
+        if (!c) {
+            c = { id: m.id, el: document.createElement('div'), tok: 0, timer: null, camera: '', pic: '', at: 0 };
+            c.el.className = 'note';
+            c.el.innerHTML = '<div class="ntpic">' + GLYPHS.camera + '</div><div class="nttext"><b></b><p></p></div>';
+            $('notes').insertBefore(c.el, $('notes').firstChild);
+            nt.cards.unshift(c);
+            void c.el.offsetWidth;                 // so it slides in
+            while (nt.cards.length > NT_MAX) { ntRemove(nt.cards[nt.cards.length - 1], true); }
+        }
+        var title = c.el.querySelector('b'), text = c.el.querySelector('p');
+        title.textContent = m.title;
+        title.hidden = !m.title;
+        text.textContent = m.text;
+        text.hidden = !m.text;
+        c.el.querySelector('.nttext').hidden = !m.title && !m.text;
+        nt.last = 'last: ' + (m.title || m.text || m.camera);
+        var u = m.pic && !/^https?:/i.test(m.pic) ? H.ha().url + m.pic : m.pic, old = c.el.querySelector('img');
+        if (m.camera && !u) { nt.last += ' · no picture from ' + m.camera; }
+        if (c.camera !== m.camera && old) { old.parentNode.removeChild(old); }
+        c.camera = m.camera;
+        c.pic = u ? u + (u.indexOf('?') >= 0 ? '&' : '?') + 'width=640&height=360' : '';
+        c.el.className = 'note show' + (c.pic ? ' cam' : '');
+        c.at = Date.now();
+        clearTimeout(c.timer);
+        c.timer = setTimeout(function () { ntRemove(c); }, m.secs * 1000);
+        ntPicture(c, true);
+    }
+
+    // One request at a time, the next a second after the last picture arrived.
+    function ntPicture(c, first) {
+        var tok = ++c.tok;
+        if (!c.pic) { return; }
+        var img = new Image(), done = false, giveUp;
+        function next(ms) {
+            if (done) { return; }
+            done = true;
+            clearTimeout(giveUp);
+            setTimeout(function () { if (tok === c.tok) { ntPicture(c, first); } }, ms);
+        }
+        img.onload = function () {
+            if (done || tok !== c.tok) { return; }
+            var box = c.el.querySelector('.ntpic'), old = box.querySelector('img');
+            if (old) { box.replaceChild(img, old); } else { box.appendChild(img); }
+            if (first) { nt.last += ' · picture after ' + ((Date.now() - c.at) / 1000).toFixed(1) + ' s'; first = false; }
+            next(1000);
+        };
+        img.onerror = function () { next(2000); };
+        giveUp = setTimeout(function () { next(0); img.src = ''; }, 12000);
+        img.src = c.pic + '&_=' + Date.now();
+    }
+
+    function ntRemove(c, now) {
+        var i = nt.cards.indexOf(c);
+        if (i < 0) { return; }
+        nt.cards.splice(i, 1);
+        clearTimeout(c.timer);
+        c.tok++;                                   // stops the pictures
+        function gone() { if (c.el.parentNode) { c.el.parentNode.removeChild(c.el); } }
+        if (now) { gone(); return; }
+        c.el.className = c.el.className.replace(' show', '');
+        setTimeout(gone, 350);
+    }
+
+    function ntClear() { while (nt.cards.length) { ntRemove(nt.cards[0], true); } }
+
+    function ntStatus() {
+        if (cfg.notify === 'off') { return 'off'; }
+        if (!ha.connected) { return 'waiting for Home Assistant'; }
+        if (!ha.states[HA_NOTE]) { return 'not set up: copy the new haven.yaml to Home Assistant and restart it'; }
+        return 'ready' + (cfg.notify === 'nofilm' ? ', not during films' : '') + (nt.last ? ' · ' + nt.last : '');
+    }
+
     // ------------------------------------------------------------------ camera player
     //
     // HA turns the camera's RTSP feed into HLS (camera/stream). The TV plays HLS with its
@@ -9134,6 +9244,10 @@
             if (before === 'off' || cfg.season === 'off') { haSubscribe(); }
         }
         if (def.key === 'icons') { applyIcons(); }
+        if (def.key === 'notify') {
+            if (cfg.notify === 'off') { ntClear(); }
+            if (before === 'off' || cfg.notify === 'off') { haSubscribe(); }
+        }
         if (def.key === 'senLoc') { renderWidgets(); }
         if (def.key === 'musDir') {
             cfg.musDirName = cfg.musDir ? def.options[i][1] : '';
@@ -9271,6 +9385,7 @@
             ['Media', medStatus()],
             ['Energy', enStatus()],
             ['TV backlight', blStatus()],
+            ['Notifications', ntStatus()],
             ['Camera player', (H.get('camPlayer', null) ? H.get('camPlayer', null) + ' (worked last time)' : 'not used yet') +
                 (cam.lastError ? ' · last problem: ' + cam.lastError : '')]
         ];
@@ -9415,6 +9530,7 @@
             clearTimeout(clockTimer);
             clearTimeout(saver.timer);
             saverShow(false);
+            ntClear();
             if (cfg.bl) { blStop(true); }
             clearTimeout(camStill.timer);
             wallTimer = null;
@@ -9428,6 +9544,8 @@
             blStart();
             if (!ha.ws && !ha.authFailed) { ha.retryMs = 2000; haConnect(); }
             musUnhold('hidden', false);             // waits, paused, for Play
+            nt.visibleAt = Date.now();
+            ntArrived(true);                       // one that came meanwhile, if it is still fresh
         }
     }
 

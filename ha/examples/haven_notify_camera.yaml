@@ -1,0 +1,35 @@
+# Shows a camera on the TV when it sees a person or an animal.
+#
+# Needs ha/packages/haven.yaml (script.haven_notify). Replace the two sensors and the camera with
+# yours. The sensors here are the kind a Reolink camera has; for the camera, take the low resolution
+# one (Reolink "Fluent").
+#
+# Add it in Settings > Automations & scenes > Create automation > three-dot menu >
+# Edit in YAML, or paste it into automations.yaml as a list item.
+#
+# For a doorbell or a movement sensor, change the triggers. If a movement sensor fires too often,
+# add a pause as the last action (mode: single ignores triggers meanwhile):
+#   - delay: "00:02:00"
+
+alias: "Haven: camera on the TV"
+description: "Shows the garden camera at the top right of the TV when it sees a person or an animal."
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.garden_camera_person
+    from: "off"
+    to: "on"
+    id: person
+  - trigger: state
+    entity_id: binary_sensor.garden_camera_animal
+    from: "off"
+    to: "on"
+    id: animal
+actions:
+  - action: script.haven_notify
+    data:
+      id: garden
+      title: "{{ 'Person in the garden' if trigger.id == 'person' else 'Animal in the garden' }}"
+      camera: camera.garden_camera_fluent
+      duration: "{{ 20 if trigger.id == 'person' else 10 }}"

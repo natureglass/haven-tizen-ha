@@ -17,6 +17,7 @@
 - [Media](#media)
 - [Wallpapers and online photos](#wallpapers-and-online-photos)
 - [Screen saver](#screen-saver)
+- [Notifications](#notifications)
 - [Seasonal and weather effects](#seasonal-and-weather-effects)
 - [TV backlight](backlight.md) (its own page)
 
@@ -223,6 +224,37 @@ it straight away, whatever this setting says.
 Only the wallpaper, the effects, the clock, the wallpaper name and the small music player stay on
 screen. Any key brings everything back, and does nothing else. It only starts by itself when
 **Change wallpaper** isn't *Never*, and never over a panel, a film or a camera.
+
+## Notifications
+
+Any Home Assistant automation can put a card at the top right of the TV: a person in the garden, the
+doorbell, the washing machine. It shows on every page, over the screen saver and over films, and never
+takes a key press. Needs the package from
+[setup step 3](../README.md#3-optional-home-assistant-files).
+
+In the automation, use the action **Haven: show a notification**:
+
+```yaml
+- action: script.haven_notify
+  data:
+    title: "Person in the garden"
+    camera: camera.garden_camera_fluent
+```
+
+| Field | What it does |
+|---|---|
+| `title`, `message` | The text: one bold line and a smaller one |
+| `camera` | Shows this camera's picture, refreshed about every second. Take the low resolution one |
+| `duration` | Seconds on screen, 3 to 300 (15 if you leave it out) |
+| `id` | A new message with the same ID replaces the card. Different ones stack, two at most |
+
+- Fill in at least a title, a message or a camera.
+- To try it, run the script from **Developer Tools > Actions**.
+- [haven_notify_camera.yaml](../ha/examples/haven_notify_camera.yaml) is a complete automation for a
+  camera that recognises people and animals.
+- Settings > **Notifications**: *On*, *Not during films* or *Off*.
+- Cards only show while Haven is open, not over YouTube or another app. One that is still fresh shows
+  when you come back; older ones are skipped.
 
 ## Seasonal and weather effects
 

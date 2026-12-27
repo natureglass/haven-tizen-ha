@@ -14,6 +14,10 @@
 # (shell_command haven_backlight, needs /config/haven/haven_backlight.py). /media and /share are
 # the folders films may be in; add another one there if yours are somewhere else.
 #
+# Notifications: run "Haven: show a notification" (script.haven_notify) from any automation and the
+# message shows on the TV, with a camera picture if you name a camera. It goes through
+# sensor.haven_notification, which the TV follows.
+#
 # Online photos from Pexels: paste your Pexels key into the "Haven Pexels key" helper below
 # (Settings > Devices & services > Helpers) instead of typing it on the TV with the remote.
 
@@ -35,6 +39,71 @@ script:
     icon: mdi:image-multiple
     sequence:
       - action: shell_command.haven_media_all
+  haven_notify:
+    alias: "Haven: show a notification"
+    description: "Shows a card at the top right of the TV while Haven is open, over films too."
+    icon: mdi:message-badge
+    mode: parallel
+    max: 10
+    fields:
+      title:
+        name: Title
+        example: "Person in the backyard"
+        selector:
+          text:
+      message:
+        name: Message
+        description: "A second, smaller line."
+        selector:
+          text:
+      camera:
+        name: Camera
+        description: "Shows this camera's picture. Take its low resolution one if it has two."
+        selector:
+          entity:
+            filter:
+              - domain: camera
+      duration:
+        name: Seconds on screen
+        default: 15
+        selector:
+          number:
+            min: 3
+            max: 300
+            unit_of_measurement: s
+      id:
+        name: ID
+        description: "A new message with the same ID replaces the card instead of adding one."
+        example: "backyard"
+        selector:
+          text:
+    sequence:
+      - event: haven_notify
+        event_data:
+          title: "{{ title | default('') }}"
+          message: "{{ message | default('') }}"
+          camera: "{{ camera | default('') }}"
+          duration: "{{ duration | default(15) }}"
+          id: "{{ id | default('') }}"
+
+template:
+  - triggers:
+      - trigger: event
+        event_type: haven_notify
+    sensor:
+      - name: "Haven notification"
+        unique_id: haven_notification
+        icon: mdi:message-badge
+        device_class: timestamp
+        state: "{{ now().isoformat() }}"
+        attributes:
+          at: "{{ now().timestamp() }}"
+          title: "{{ trigger.event.data.title | default('') }}"
+          message: "{{ trigger.event.data.message | default('') }}"
+          camera: "{{ trigger.event.data.camera | default('') }}"
+          picture: "{{ state_attr(trigger.event.data.camera, 'entity_picture') or '' if trigger.event.data.camera | default('') else '' }}"
+          duration: "{{ trigger.event.data.duration | default(15) }}"
+          id: "{{ trigger.event.data.id | default('') }}"
 
 automation:
   - id: haven_wallpapers_sync

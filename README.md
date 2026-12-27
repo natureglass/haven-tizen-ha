@@ -27,7 +27,7 @@ weather, energy, Jellyfin films, music and photos, on pages you slide between wi
 
 | Guide | What's in it |
 |---|---|
-| [Using Haven](docs/guide.md) | Every page and setting: [screens](docs/guide.md#screens-which-pages-in-what-order), [widgets](docs/guide.md#home-assistant-widgets), [cameras](docs/guide.md#cameras), [Jellyfin](docs/guide.md#jellyfin), [music](docs/guide.md#music), [media](docs/guide.md#media), [online photos](docs/guide.md#wallpapers-and-online-photos), [screen saver](docs/guide.md#screen-saver), [effects](docs/guide.md#seasonal-and-weather-effects) |
+| [Using Haven](docs/guide.md) | Every page and setting: [screens](docs/guide.md#screens-which-pages-in-what-order), [widgets](docs/guide.md#home-assistant-widgets), [cameras](docs/guide.md#cameras), [Jellyfin](docs/guide.md#jellyfin), [music](docs/guide.md#music), [media](docs/guide.md#media), [online photos](docs/guide.md#wallpapers-and-online-photos), [screen saver](docs/guide.md#screen-saver), [notifications](docs/guide.md#notifications), [effects](docs/guide.md#seasonal-and-weather-effects) |
 | [TV backlight](docs/backlight.md) | An LED strip behind the TV that follows the picture: parts, ESP32 firmware, setup |
 | [Changing and developing Haven](docs/development.md) | How it works, editing the design, your own theme, trying it on a computer |
 | [Tizen Studio](docs/tizen-studio.md) | Building and installing Haven yourself |
@@ -54,6 +54,8 @@ the home screen.
 - **[Energy](docs/guide.md#energy):** today's energy, animated like Home Assistant's own card.
 - **[TV backlight](docs/backlight.md):** an LED strip that follows films, photos and wallpapers, with
   an ESP32 or WLED.
+- **[Notifications](docs/guide.md#notifications):** any Home Assistant automation can show a message or
+  a camera at the top right, over films too.
 - **Looks:** eight themes, [wallpapers](docs/guide.md#wallpapers-and-online-photos) (built in, your own
   or new photos from the internet), [seasonal and weather
   effects](docs/guide.md#seasonal-and-weather-effects) and a [screen
@@ -113,6 +115,10 @@ the home screen.
 |---|---|
 | ![Screens](docs/screenshots/screens.jpg) | ![TV backlight settings](docs/screenshots/backlight.jpg) |
 
+| A camera notification over a film |
+|---|
+| ![Camera notification over a film](docs/screenshots/notification.jpg) |
+
 | Light theme | Energy in the light theme |
 |---|---|
 | ![Light theme](docs/screenshots/home-light.jpg) | ![Energy page, light theme](docs/screenshots/energy-light.jpg) |
@@ -136,7 +142,7 @@ the home screen.
 ## Requirements
 
 - **TV:** a Samsung Tizen TV that allows Developer Mode. Built and tested on a UE49NU7100 (2018, Tizen
-  4.0). Other 2017 to 2021 models should behave similarly; newer ones are untested.
+  4.0). It works on newer models too, and other models from 2017 on should behave similarly.
 - **Home Assistant** with a fixed IP address on your network. Written against HA 2026.x.
 - **A computer on the same network** for installing, and a Samsung account for the signing
   certificate.
@@ -307,6 +313,7 @@ Everything else is in [Using Haven](docs/guide.md).
 | Music: a song is greyed out or skipped | The TV can't play that format (Yellow panel lists what it can), or the file was moved |
 | Library: a title says it needs video conversion | The TV can't play that video format; allow *Audio and video* in Settings > Jellyfin, or use a server with a GPU |
 | Player: picture subtitles say they need video conversion | They're images (PGS, DVD) and must be burned in; pick a text track, or allow *Audio and video* |
+| No notifications | Yellow panel, the Notifications line. *Not set up* means the updated `haven.yaml` isn't in `/config/packages/` yet, or Home Assistant wasn't restarted |
 | A camera shows only snapshots | Yellow panel shows why; use the camera's H.264 sub-stream |
 
 ### HTTPS and certificates
